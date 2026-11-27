@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Explain now keeps `limit`, `skip`, projection, `hint` and `collation`; single-document operations (`findOne`, `updateOne`, `deleteOne`, `findOneAnd*`) are explained with `limit: 1`. Previously they were explained as an unbounded `find`, inflating docs examined and ratio.
 
 ### Fixed
+- ESM build emitted CommonJS (`module: NodeNext` without `"type": "module"`), so `import { mongooseLens } from "mongoose-lens"` failed with "does not provide an export named". `require()` was unaffected. A package smoke test (`pnpm smoke`: pack, then `require` + `import`) now runs in CI and before publish.
 - Automatic aggregate analysis never ran: `Aggregate.model` is a method in Mongoose 8, so every slow aggregate failed with an explain error on stderr.
 - Aggregates with stages after `$match` (`$group`, `$lookup`, `$addFields` …) were read as 0 docs examined / `UNKNOWN`: stats are now read from `stages[0].$cursor`. Sharded aggregates (`shards.<name>`) and sharded finds (`SHARD_MERGE`) are handled too.
 - Index suggestion no longer merges `$or` / `$nor` clauses into one compound index (MongoDB needs one index per `$or` clause); advice details say so.

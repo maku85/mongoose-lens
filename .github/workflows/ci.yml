@@ -40,3 +40,6 @@ jobs:
 
       - name: Build
         run: pnpm build
+
+      - name: Package smoke test (CJS + ESM)
+        run: pnpm smoke

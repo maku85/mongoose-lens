@@ -361,3 +361,121 @@ describe(".lens() query helper", () => {
     expect(report.advice.suggestedIndex).toMatchObject({ status: 1, age: -1 });
   });
 });
+
+// ---------------------------------------------------------------------------
+// Write operations — explained as the equivalent find
+// ---------------------------------------------------------------------------
+
+describe("write and count operations", () => {
+  it("reports every supported operation, single-doc ops with limit 1", async () => {
+    const reports: Array<LensReport> = [];
+    const User = makeUserModel((r) => reports.push(r), {
+      deduplication: { windowMs: 0 },
+      circuitBreaker: { maxExplainsPerWindow: 100, windowMs: 10_000 },
+    });
+    await User.insertMany([
+      { name: "A", status: "active", age: 1 },
+      { name: "B", status: "active", age: 2 },
+      { name: "C", status: "active", age: 3 },
+    ]);
+    const f = { status: "active" };
+    const byOp = async (run: () => Promise<unknown>): Promise<LensReport> => {
+      reports.length = 0;
+      await run();
+      await flushAsync(150);
+      expect(reports).toHaveLength(1);
+      return reports[0];
+    };
+
+    // Non-destructive first: explain runs after the write, on the same data.
+    expect((await byOp(() => User.countDocuments(f))).operation).toBe("countDocuments");
+
+    const many = await byOp(() => User.updateMany(f, { $set: { age: 9 } }));
+    expect(many.operation).toBe("updateMany");
+    expect(many.docsReturned).toBe(3);
+
+    const one = await byOp(() => User.updateOne(f, { $set: { age: 8 } }));
+    expect(one.operation).toBe("updateOne");
+    expect(one.docsReturned).toBe(1);
+
+    const foau = await byOp(() => User.findOneAndUpdate(f, { $set: { age: 7 } }));
+    expect(foau.operation).toBe("findOneAndUpdate");
+    expect(foau.docsReturned).toBe(1);
+
+    expect((await byOp(() => User.findOneAndDelete(f))).operation).toBe("findOneAndDelete");
+    expect((await byOp(() => User.deleteOne(f))).operation).toBe("deleteOne");
+    expect((await byOp(() => User.deleteMany(f))).operation).toBe("deleteMany");
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Failure isolation — lens errors must never reach the application
+// ---------------------------------------------------------------------------
+
+describe("failure isolation", () => {
+  /** Make explain() reject on cursors from `method`, leaving normal reads intact. */
+  function breakExplain(collection: object, method: "find" | "aggregate"): void {
+    const target = collection as Record<string, (...a: Array<unknown>) => { explain: unknown }>;
+    const original = target[method].bind(collection);
+    jest.spyOn(target, method).mockImplementation((...args) => {
+      const cursor = original(...args);
+      cursor.explain = () => Promise.reject(new Error("explain boom"));
+      return cursor;
+    });
+  }
+
+  afterEach(() => jest.restoreAllMocks());
+
+  it("a failing explain on a query does not affect the query result", async () => {
+    const reports: Array<LensReport> = [];
+    const stderr = jest.spyOn(process.stderr, "write").mockImplementation(() => true);
+    const User = makeUserModel((r) => reports.push(r));
+    await User.create({ name: "E", status: "active", age: 1 });
+    breakExplain(User.collection, "find");
+
+    const docs = await User.find({ status: "active" });
+    await flushAsync(200);
+
+    expect(docs).toHaveLength(1);
+    expect(reports).toHaveLength(0);
+    expect(stderr.mock.calls.join("")).toContain("explain error on User.find");
+  });
+
+  it("a failing explain on an aggregate does not affect the aggregate result", async () => {
+    const reports: Array<LensReport> = [];
+    const stderr = jest.spyOn(process.stderr, "write").mockImplementation(() => true);
+    const User = makeUserModel((r) => reports.push(r));
+    await User.create({ name: "E", status: "active", age: 1 });
+    breakExplain(User.collection, "aggregate");
+
+    const rows = await User.aggregate([{ $match: { status: "active" } }]);
+    await flushAsync(200);
+
+    expect(rows).toHaveLength(1);
+    expect(reports).toHaveLength(0);
+    expect(stderr.mock.calls.join("")).toContain("explain error on User.aggregate");
+  });
+
+  it("a failing transport does not stop the others", async () => {
+    const stderr = jest.spyOn(process.stderr, "write").mockImplementation(() => true);
+    const { promise, handler } = captureReport();
+    const User = makeUserModel(() => {}, {
+      transport: [
+        {
+          type: "custom",
+          handler: () => {
+            throw new Error("transport boom");
+          },
+        },
+        { type: "custom", handler },
+      ],
+    });
+    await User.create({ name: "T", status: "active", age: 1 });
+
+    await User.find({ status: "active" });
+    const report = await promise;
+
+    expect(report.model).toBe("User");
+    expect(stderr.mock.calls.join("")).toContain("transport error: Error: transport boom");
+  });
+});

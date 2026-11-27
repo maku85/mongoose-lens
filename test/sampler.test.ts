@@ -1,5 +1,5 @@
 import { Types } from "mongoose";
-import { buildDedupeKey, queryShape } from "../src/engine/sampler";
+import { CircuitBreaker, ExplainQueue, buildDedupeKey, queryShape } from "../src/engine/sampler";
 import { extractLeadingMatchSort } from "../src/middleware/aggregate.middleware";
 
 describe("queryShape", () => {
@@ -53,5 +53,46 @@ describe("extractLeadingMatchSort", () => {
     expect(
       extractLeadingMatchSort([{ $group: { _id: "$a", n: { $sum: 1 } } }, { $match: { n: 2 } }]),
     ).toEqual({ filter: {}, sort: undefined });
+  });
+});
+
+describe("CircuitBreaker", () => {
+  afterEach(() => jest.useRealTimers());
+
+  it("rejects past the limit and reopens once the window slides past", () => {
+    jest.useFakeTimers({ now: 1_000_000 });
+    const breaker = new CircuitBreaker({ maxExplainsPerWindow: 2, windowMs: 1000 });
+
+    expect(breaker.tryAcquire()).toBe(true);
+    expect(breaker.tryAcquire()).toBe(true);
+    expect(breaker.tryAcquire()).toBe(false);
+
+    jest.setSystemTime(1_000_999);
+    expect(breaker.tryAcquire()).toBe(false);
+
+    jest.setSystemTime(1_001_001);
+    expect(breaker.tryAcquire()).toBe(true);
+  });
+});
+
+describe("ExplainQueue", () => {
+  it("never runs more than `concurrency` tasks at once and runs them all", async () => {
+    const queue = new ExplainQueue(2);
+    let running = 0;
+    let peak = 0;
+    let done = 0;
+    const task = async (): Promise<void> => {
+      running++;
+      peak = Math.max(peak, running);
+      await new Promise((r) => setTimeout(r, 10));
+      running--;
+      done++;
+    };
+
+    for (let i = 0; i < 5; i++) queue.enqueue(task);
+    await new Promise((r) => setTimeout(r, 200));
+
+    expect(done).toBe(5);
+    expect(peak).toBe(2);
   });
 });

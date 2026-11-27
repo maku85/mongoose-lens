@@ -1,0 +1,68 @@
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { ConsoleTransport } from "../src/transports/console.transport";
+import { JsonTransport } from "../src/transports/json.transport";
+import type { LensReport } from "../src/types/report.types";
+
+const REPORT: LensReport = {
+  timestamp: "2026-11-28T10:00:00.000Z",
+  model: "User",
+  operation: "find",
+  executionTimeMs: 1234,
+  docsExamined: 50_000,
+  docsReturned: 5,
+  ratio: 10_000,
+  stage: "COLLSCAN",
+  severity: "critical",
+  filter: { status: "active" },
+  sort: { createdAt: -1 },
+  advice: {
+    summary: "Full collection scan on User.find — no index covers this filter.",
+    suggestedIndex: { status: 1, createdAt: -1 },
+    indexCommand: 'db.users.createIndex({"status":1,"createdAt":-1})',
+    details: "Examined 50,000 docs.",
+  },
+};
+
+describe("JsonTransport", () => {
+  let dir: string;
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), "lens-json-"));
+  });
+  afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+  it("creates missing directories and appends one JSON line per report", async () => {
+    const path = join(dir, "nested", "deeper", "queries.jsonl");
+    const t = new JsonTransport(path);
+
+    await t.write(REPORT);
+    await t.write({ ...REPORT, model: "Order" });
+
+    const lines = readFileSync(path, "utf8").trimEnd().split("\n");
+    expect(lines).toHaveLength(2);
+    expect(JSON.parse(lines[0])).toEqual(REPORT);
+    expect(JSON.parse(lines[1]).model).toBe("Order");
+  });
+});
+
+describe("ConsoleTransport", () => {
+  afterEach(() => jest.restoreAllMocks());
+
+  it("writes a formatted block with the key fields to stderr", async () => {
+    const stderr = jest.spyOn(process.stderr, "write").mockImplementation(() => true);
+    const stdout = jest.spyOn(process.stdout, "write");
+
+    await new ConsoleTransport().write(REPORT);
+
+    const out = stderr.mock.calls.join("");
+    expect(out).toContain("critical");
+    expect(out).toContain("User.find");
+    expect(out).toContain("1234ms");
+    expect(out).toContain("COLLSCAN");
+    expect(out).toContain("ratio 10000.0:1");
+    expect(out).toContain('db.users.createIndex({"status":1,"createdAt":-1})');
+    expect(out).toContain('{"status":"active"}');
+    expect(stdout).not.toHaveBeenCalled();
+  });
+});
