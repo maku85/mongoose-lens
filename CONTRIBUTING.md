@@ -34,7 +34,7 @@ Use conventional commits (`fix:`, `feat:`, `chore:`, `docs:`). Keep the subject 
 
 ## Releasing (maintainers only)
 
-Releases are published to npm by GitHub Actions ([release.yml](.github/workflows/release.yml)) via npm Trusted Publishing: no npm token is stored anywhere, and every version carries provenance.
+Releases are **staged** on npm by GitHub Actions ([release.yml](.github/workflows/release.yml)) via npm Trusted Publishing, then **approved by a maintainer with 2FA**. No npm token is stored anywhere, every version carries provenance, and a compromised CI or repo cannot put a version live on its own.
 
 1. Make sure `## [Unreleased]` in CHANGELOG.md lists the changes, and that CI on `main` is green.
 2. From an up-to-date, clean `main`:
@@ -44,10 +44,17 @@ Releases are published to npm by GitHub Actions ([release.yml](.github/workflows
    pnpm release major   # 0.x → 1.0.0
    ```
    The script moves `[Unreleased]` to a dated `[x.y.z]` section, bumps `package.json`, commits, tags `vx.y.z` and pushes both atomically. It does not publish.
-3. The tag triggers the Release workflow: it checks the tag matches `package.json`, runs lint, type-check, build, tests and the package smoke test, publishes to npm, then creates the GitHub Release from the CHANGELOG section.
+3. The tag triggers the Release workflow: it checks the tag matches `package.json`, runs lint, type-check, build, tests and the package smoke test, runs `npm stage publish`, and creates a **draft** GitHub Release from the CHANGELOG section.
+4. Approve the staged version: on npmjs.com (package page → staged versions), or with npm ≥ 11.15:
+   ```sh
+   npm stage list mongoose-lens
+   npm stage approve <stage-id>   # prompts for 2FA
+   ```
+   A wrong staged version can be discarded with `npm stage reject <stage-id>`.
+5. Publish the draft GitHub Release.
 
-If the workflow fails before publishing, fix the problem on `main`, delete the tag (`git push --delete origin vx.y.z && git tag -d vx.y.z`) and re-tag the fixed commit.
+If the workflow fails before staging, fix the problem on `main`, delete the tag (`git push --delete origin vx.y.z && git tag -d vx.y.z`) and re-tag the fixed commit.
 
 ### One-time setup
 
-On npmjs.com → `mongoose-lens` → Settings → Trusted Publisher: GitHub Actions, repository `maku85/mongoose-lens`, workflow `release.yml`. Then, under Publishing access, select "Require two-factor authentication and disallow tokens".
+On npmjs.com → `mongoose-lens` → Settings → Trusted Publisher: GitHub Actions, repository `maku85/mongoose-lens`, workflow `release.yml`, environment empty. Under "Allowed actions" leave **both** "Allow npm publish" and "Allow npm dist-tag" unchecked (stage-only). Then, under Publishing access, select "Require two-factor authentication and disallow tokens".

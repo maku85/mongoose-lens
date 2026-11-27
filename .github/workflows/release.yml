@@ -13,7 +13,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write # create the GitHub Release
-      id-token: write # npm Trusted Publishing (OIDC) + provenance
+      id-token: write # npm Trusted Publishing (OIDC, stage-only) + provenance
 
     steps:
       - uses: actions/checkout@v4
@@ -26,7 +26,7 @@ jobs:
           cache: pnpm
           registry-url: https://registry.npmjs.org
 
-      # Trusted Publishing needs npm >= 11.5.1; Node 22 ships npm 10.
+      # npm stage needs npm >= 11.15.0; Node 22 ships npm 10.
       - name: Update npm
         run: npm install -g npm@latest
 
@@ -57,11 +57,30 @@ jobs:
       - name: Package smoke test (CJS + ESM)
         run: pnpm smoke
 
-      # Checks above replace prepublishOnly, which would re-run all of them.
-      - name: Publish
-        run: npm publish --provenance --access public --ignore-scripts
+      # Staged, not live: a maintainer must approve with 2FA (OIDC cannot).
+      # Checks above replace prepublishOnly; if stage ignores --ignore-scripts
+      # they simply run twice.
+      - name: Stage publish
+        run: npm stage publish --provenance --access public --ignore-scripts
 
-      - name: GitHub Release from CHANGELOG
+      - name: Approval instructions
+        run: |
+          {
+            echo "## $GITHUB_REF_NAME staged on npm — not live yet"
+            echo
+            echo "Approve on npmjs.com (package page → staged versions), or with npm >= 11.15:"
+            echo
+            echo '```sh'
+            echo "npm stage list mongoose-lens"
+            echo "npm stage approve <stage-id>"
+            echo '```'
+            echo
+            echo "Then publish the draft GitHub Release for $GITHUB_REF_NAME."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      # Draft until the staged version is approved, so it never announces
+      # a version that is not installable yet.
+      - name: Draft GitHub Release from CHANGELOG
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -71,4 +90,4 @@ jobs:
             found && /^## \[/ { exit }
             found { print }
           ' CHANGELOG.md > notes.md
-          gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --notes-file notes.md
+          gh release create "$GITHUB_REF_NAME" --draft --title "$GITHUB_REF_NAME" --notes-file notes.md
