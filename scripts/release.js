@@ -32,7 +32,8 @@ function run(cmd) {
 // --- checks -----------------------------------------------------------------
 
 if (sh("git rev-parse --abbrev-ref HEAD") !== "main") fail("Release from main only.");
-if (sh("git status --porcelain")) fail("Working tree is not clean. Commit or stash first.");
+// Untracked files are ignored: only package.json and CHANGELOG.md are committed.
+if (sh("git status --porcelain --untracked-files=no")) fail("Uncommitted changes. Commit or stash first.");
 run("git fetch origin main --tags");
 if (sh("git rev-parse HEAD") !== sh("git rev-parse origin/main")) {
   fail("Local main differs from origin/main. Pull or push first.");
