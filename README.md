@@ -49,7 +49,9 @@ From that point every query or aggregation slower than 200 ms (or that examines 
 
 ```ts
 mongooseLens({
-  // A query triggers analysis when ANY threshold is exceeded.
+  // A query is explained when it exceeds executionTimeMs, and reported only if
+  // the explain also shows docsExamined OR ratio at/above its threshold.
+  // Slow queries that examined few docs at a healthy ratio are not reported.
   thresholds: {
     executionTimeMs: 200,   // wall-clock ms (default: 200)
     docsExamined:   1000,   // nExaminedDocuments (default: 1000)
@@ -65,7 +67,8 @@ mongooseLens({
     windowMs:             10_000,
   },
 
-  // Skip re-analysis of the same model+filter within this window.
+  // Skip re-analysis of the same query shape (model + field names, operators
+  // and sort; values ignored) within this window.
   deduplication: { windowMs: 60_000 },
 
   // Max simultaneous explain() calls in flight.
@@ -122,7 +125,7 @@ console.log(report.stage)               // "COLLSCAN"
 console.log(report.advice.indexCommand) // db.users.createIndex({"status":1,"createdAt":-1})
 ```
 
-`.lens()` runs `explain('executionStats')` directly — no sampling, dedup, or circuit-breaker gates apply. The query itself is **not** executed as a data fetch.
+`.lens()` runs `explain('executionStats')` directly — no sampling, dedup, threshold or circuit-breaker gates apply. No documents are returned to your app, but MongoDB still runs the query plan, so the explain costs about as much as the query itself.
 
 ## Per-query opt-out with `.skipLens()`
 

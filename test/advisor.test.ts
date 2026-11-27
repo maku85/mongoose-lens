@@ -60,11 +60,12 @@ describe("categorizeFilterFields", () => {
     expect(fields).toContainEqual({ field: "age", category: "range" });
   });
 
-  it("recurses into $or operator", () => {
+  it("does not merge $or clauses into one index (each clause needs its own)", () => {
     const fields = categorizeFilterFields({
-      $or: [{ status: "a" }, { status: "b" }],
+      region: "eu",
+      $or: [{ status: "a" }, { age: { $gte: 18 } }],
     });
-    expect(fields).toEqual([{ field: "status", category: "equality" }]);
+    expect(fields).toEqual([{ field: "region", category: "equality" }]);
   });
 
   it("deduplicates: first occurrence wins", () => {

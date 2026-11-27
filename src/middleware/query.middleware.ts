@@ -1,7 +1,5 @@
 import type { MongooseQueryMiddleware, Schema } from "mongoose";
-import { buildAdvice } from "../engine/advisor.js";
-import { buildReport, exceedsThreshold } from "../engine/analyzer.js";
-import { normalizeExplain } from "../engine/explain.js";
+import { analyzeExplain } from "../engine/analyze.js";
 import {
   type CircuitBreaker,
   type DeduplicationCache,
@@ -28,6 +26,15 @@ const QUERY_OPS: Array<MongooseQueryMiddleware> = [
   "countDocuments",
 ];
 
+/** Operations that stop at the first matching document. */
+const SINGLE_DOC_OPS = new Set([
+  "findOne",
+  "findOneAndUpdate",
+  "findOneAndDelete",
+  "updateOne",
+  "deleteOne",
+]);
+
 // ---------------------------------------------------------------------------
 // Pre/post state — WeakMap keyed on the Query instance
 // ---------------------------------------------------------------------------
@@ -49,19 +56,44 @@ export interface MiddlewareDeps {
   dispatch: (report: LensReport) => Promise<void>;
 }
 
-// Internal shape of `this` inside a Mongoose query hook.
-// We cast to avoid fighting Mongoose's 7-generic Query<...> type.
-interface QueryThis {
+/**
+ * Runtime shape of a Mongoose Query — avoids fighting the 7-generic Query<...> type.
+ */
+export interface QueryShape {
   getQuery(): Record<string, unknown>;
   getOptions(): Record<string, unknown>;
+  projection(): Record<string, unknown> | undefined | null;
   model: {
     modelName: string;
     collection: {
       collectionName: string;
-      find: (...a: Array<unknown>) => { explain: (v: string) => Promise<unknown> };
+      find(filter: unknown, options?: unknown): { explain(v: string): Promise<unknown> };
     };
   };
-  op: string;
+  op?: string;
+}
+
+/**
+ * Explain the query on the native collection — bypasses Mongoose middleware
+ * (no infinite loop) and keeps the options that change the plan or the
+ * number of documents examined.
+ *
+ * shortcut: writes and countDocuments are explained as the equivalent find
+ * (same filter → same plan selection and docs examined; the write itself is
+ * not costed). Upgrade to the `explain` command if write cost matters.
+ */
+export function explainQuery(query: QueryShape): Promise<unknown> {
+  const o = query.getOptions();
+  const op = query.op ?? "find";
+  const options = {
+    sort: o.sort,
+    skip: o.skip,
+    limit: SINGLE_DOC_OPS.has(op) ? 1 : o.limit,
+    projection: query.projection() ?? undefined,
+    hint: o.hint,
+    collation: o.collation,
+  };
+  return query.model.collection.find(query.getQuery(), options).explain("executionStats");
 }
 
 // ---------------------------------------------------------------------------
@@ -71,12 +103,11 @@ interface QueryThis {
 export function registerQueryMiddleware(schema: Schema, deps: MiddlewareDeps): void {
   const { config, dedup, breaker, queue, dispatch } = deps;
 
-  // eslint-disable-next-line @typescript-eslint/no-this-alias
-  schema.pre(QUERY_OPS, function (this: QueryThis) {
+  schema.pre(QUERY_OPS, function (this: QueryShape) {
     timers.set(this, Date.now());
   });
 
-  schema.post(QUERY_OPS, async function (this: QueryThis, _result: unknown) {
+  schema.post(QUERY_OPS, async function (this: QueryShape, _result: unknown) {
     if (skippedQueries.has(this)) {
       skippedQueries.delete(this);
       return;
@@ -91,71 +122,34 @@ export function registerQueryMiddleware(schema: Schema, deps: MiddlewareDeps): v
     if (executionTimeMs < config.thresholds.executionTimeMs) return;
 
     const filter = this.getQuery();
-    const options = this.getOptions();
-    const sort = options.sort as Record<string, unknown> | undefined;
+    const sort = this.getOptions().sort as Record<string, unknown> | undefined;
     const { model } = this;
-    const modelName = model.modelName;
-    const collectionName = model.collection.collectionName;
     const operation = this.op ?? "unknown";
 
-    const key = buildDedupeKey(modelName, filter);
+    const key = buildDedupeKey(model.modelName, filter, sort);
     if (!shouldExplain(key, config, dedup, breaker)) return;
-
-    const { collection } = model;
 
     queue.enqueue(async () => {
       try {
-        // Run explain on the native collection cursor — bypasses Mongoose
-        // middleware to avoid an infinite loop.
-        const rawExplain = await (
-          collection as unknown as {
-            find(f: unknown, o?: unknown): { explain(v: string): Promise<unknown> };
-          }
-        )
-          .find(filter, { sort })
-          .explain("executionStats");
-
-        const includeRaw = config.advice !== "human";
-        const normalized = normalizeExplain(
-          rawExplain as Parameters<typeof normalizeExplain>[0],
-          includeRaw,
+        const rawExplain = await explainQuery(this);
+        const report = analyzeExplain(
+          rawExplain,
+          {
+            model: model.modelName,
+            collectionName: model.collection.collectionName,
+            operation,
+            filter,
+            sort,
+            executionTimeMs,
+          },
+          config,
+          true,
         );
-
-        // Re-check full stats — executionTimeMs already passed threshold, but
-        // docsExamined/ratio may indicate the query is actually healthy.
-        const metrics = {
-          executionTimeMs,
-          docsExamined: normalized.stats.totalDocsExamined,
-          docsReturned: normalized.stats.nReturned,
-        };
-        if (!exceedsThreshold(metrics, config.thresholds)) return;
-
-        const advice = buildAdvice({
-          model: modelName,
-          collectionName,
-          operation,
-          filter,
-          sort,
-          explain: normalized,
-          executionTimeMs,
-          config,
-        });
-        const report = buildReport({
-          model: modelName,
-          operation,
-          filter,
-          sort,
-          executionTimeMs,
-          explain: normalized,
-          advice,
-          config,
-        });
-
-        await dispatch(report);
+        if (report) await dispatch(report);
       } catch (err) {
         // Explain errors must never surface to the application.
         process.stderr.write(
-          `[mongoose-lens] explain error on ${modelName}.${operation}: ${String(err)}\n`,
+          `[mongoose-lens] explain error on ${model.modelName}.${operation}: ${String(err)}\n`,
         );
       }
     });

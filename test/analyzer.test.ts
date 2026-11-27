@@ -1,4 +1,4 @@
-import { buildReport, computeRatio, exceedsThreshold } from "../src/engine/analyzer";
+import { buildReport, computeRatio, isInefficient } from "../src/engine/analyzer";
 import { normalizeExplain } from "../src/engine/explain";
 import type { ResolvedLensConfig } from "../src/types/config.types";
 import type { MongoExplainDocument } from "../src/types/explain.types";
@@ -93,39 +93,6 @@ describe("computeRatio", () => {
 });
 
 // ---------------------------------------------------------------------------
-// exceedsThreshold
-// ---------------------------------------------------------------------------
-
-describe("exceedsThreshold", () => {
-  const t = BASE_CONFIG.thresholds;
-
-  it("triggers on executionTimeMs", () => {
-    expect(exceedsThreshold({ executionTimeMs: 200, docsExamined: 0, docsReturned: 1 }, t)).toBe(
-      true,
-    );
-  });
-
-  it("triggers on docsExamined", () => {
-    expect(exceedsThreshold({ executionTimeMs: 0, docsExamined: 1000, docsReturned: 1 }, t)).toBe(
-      true,
-    );
-  });
-
-  it("triggers on ratio", () => {
-    // docsExamined/docsReturned = 100/1 = 100 >= 10
-    expect(exceedsThreshold({ executionTimeMs: 0, docsExamined: 100, docsReturned: 1 }, t)).toBe(
-      true,
-    );
-  });
-
-  it("does not trigger when all metrics are below thresholds", () => {
-    expect(exceedsThreshold({ executionTimeMs: 50, docsExamined: 100, docsReturned: 50 }, t)).toBe(
-      false,
-    );
-  });
-});
-
-// ---------------------------------------------------------------------------
 // buildReport
 // ---------------------------------------------------------------------------
 
@@ -187,5 +154,25 @@ describe("buildReport", () => {
       config: BASE_CONFIG,
     });
     expect(report.sort).toEqual({ createdAt: -1 });
+  });
+});
+
+// ---------------------------------------------------------------------------
+// isInefficient — post-explain gate
+// ---------------------------------------------------------------------------
+
+describe("isInefficient", () => {
+  const t = BASE_CONFIG.thresholds;
+
+  it("is true when docsExamined reaches the threshold", () => {
+    expect(isInefficient(1000, 1000, t)).toBe(true);
+  });
+
+  it("is true when the ratio reaches the threshold", () => {
+    expect(isInefficient(100, 10, t)).toBe(true);
+  });
+
+  it("is false for a query that examined few docs at a healthy ratio", () => {
+    expect(isInefficient(5, 5, t)).toBe(false);
   });
 });

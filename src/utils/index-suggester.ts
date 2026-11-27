@@ -28,7 +28,9 @@ export interface CategorizedField {
  * Walk a MongoDB filter document and classify each top-level field as
  * equality or range, following the ESR index design rule.
  *
- * Handles logical operators ($and / $or / $nor) by recursing into them.
+ * Recurses into $and (every clause must match, so one index can serve them).
+ * Skips $or / $nor: MongoDB plans each $or clause separately and needs one
+ * index per clause, so merging their fields into one compound index is wrong.
  * Skips `_id` — MongoDB always has a unique index on it.
  * Deduplicates: first occurrence wins (equality beats range for the same field).
  */
@@ -39,8 +41,7 @@ export function categorizeFilterFields(filter: Record<string, unknown>): Array<C
 
   function walk(obj: Record<string, unknown>): void {
     for (const [key, value] of Object.entries(obj)) {
-      // Logical operators — recurse into each sub-condition
-      if (key === "$and" || key === "$or" || key === "$nor") {
+      if (key === "$and") {
         if (Array.isArray(value)) {
           for (const sub of value) {
             if (isPlainObject(sub)) walk(sub as Record<string, unknown>);
@@ -49,7 +50,7 @@ export function categorizeFilterFields(filter: Record<string, unknown>): Array<C
         continue;
       }
 
-      // Skip top-level MongoDB operator keys and _id
+      // Skip other operators ($or, $nor, $expr, $text …) and _id
       if (key.startsWith("$") || key === "_id") continue;
 
       if (seen.has(key)) continue;
@@ -139,5 +140,5 @@ export function buildIndexCommand(
   collectionName: string,
   indexSpec: Record<string, 1 | -1>,
 ): string {
-  return `db.${collectionName}.createIndex(${JSON.stringify(indexSpec)}, { background: true })`;
+  return `db.${collectionName}.createIndex(${JSON.stringify(indexSpec)})`;
 }

@@ -1,7 +1,5 @@
 import type { Aggregate, Model, Schema } from "mongoose";
-import { buildAdvice } from "../engine/advisor.js";
-import { buildReport, exceedsThreshold } from "../engine/analyzer.js";
-import { normalizeExplain } from "../engine/explain.js";
+import { analyzeExplain } from "../engine/analyze.js";
 import { buildDedupeKey, shouldExplain } from "../engine/sampler.js";
 import type { MiddlewareDeps } from "./query.middleware.js";
 
@@ -11,28 +9,31 @@ import type { MiddlewareDeps } from "./query.middleware.js";
 
 type PipelineStage = Record<string, unknown>;
 
-/** Returns the filter from the first $match stage, or {} if absent. */
-function extractMatchFilter(pipeline: Array<PipelineStage>): Record<string, unknown> {
-  for (const stage of pipeline) {
-    if ("$match" in stage && isPlainObject(stage.$match)) {
-      return stage.$match as Record<string, unknown>;
-    }
-  }
-  return {};
-}
-
-/** Returns the sort spec from the first $sort stage, or undefined if absent. */
-function extractSort(pipeline: Array<PipelineStage>): Record<string, unknown> | undefined {
-  for (const stage of pipeline) {
-    if ("$sort" in stage && isPlainObject(stage.$sort)) {
-      return stage.$sort as Record<string, unknown>;
-    }
-  }
-  return undefined;
-}
-
 function isPlainObject(v: unknown): v is Record<string, unknown> {
   return typeof v === "object" && v !== null && !Array.isArray(v);
+}
+
+/**
+ * Returns the first $match and $sort among the leading stages of the pipeline.
+ * Only those run against the collection itself and can use an index: after
+ * $group, $lookup, $project … field names no longer map to collection fields.
+ */
+export function extractLeadingMatchSort(pipeline: Array<PipelineStage>): {
+  filter: Record<string, unknown>;
+  sort?: Record<string, unknown>;
+} {
+  let filter: Record<string, unknown> | undefined;
+  let sort: Record<string, unknown> | undefined;
+  for (const stage of pipeline) {
+    if ("$match" in stage && isPlainObject(stage.$match)) {
+      filter ??= stage.$match;
+    } else if ("$sort" in stage && isPlainObject(stage.$sort)) {
+      sort ??= stage.$sort;
+    } else {
+      break;
+    }
+  }
+  return { filter: filter ?? {}, sort };
 }
 
 // ---------------------------------------------------------------------------
@@ -63,59 +64,34 @@ export function registerAggregateMiddleware(schema: Schema, deps: MiddlewareDeps
     if (executionTimeMs < config.thresholds.executionTimeMs) return;
 
     const pipeline = this.pipeline() as unknown as Array<PipelineStage>;
-    const filter = extractMatchFilter(pipeline);
-    const sort = extractSort(pipeline);
+    const { filter, sort } = extractLeadingMatchSort(pipeline);
 
-    // Use the model name from the Aggregate instance
+    // Schema middleware only runs for Model.aggregate(), so model is always set.
     const model = (this as unknown as { model: Model<unknown> }).model;
-    const modelName = model?.modelName ?? "Unknown";
-    const collectionName = model?.collection.collectionName ?? modelName.toLowerCase();
+    const modelName = model.modelName;
 
-    const key = buildDedupeKey(modelName, filter);
+    // Key on the whole pipeline shape: same $match, different stages ≠ same query.
+    const key = buildDedupeKey(modelName, pipeline);
     if (!shouldExplain(key, config, dedup, breaker)) return;
-
-    const collection = model.collection;
 
     queue.enqueue(async () => {
       try {
         // Run explain on the raw aggregate cursor — bypasses Mongoose middleware.
-        const rawExplain = await collection.aggregate(pipeline).explain("executionStats");
-
-        const includeRaw = config.advice !== "human";
-        const normalized = normalizeExplain(
-          rawExplain as Parameters<typeof normalizeExplain>[0],
-          includeRaw,
+        const rawExplain = await model.collection.aggregate(pipeline).explain("executionStats");
+        const report = analyzeExplain(
+          rawExplain,
+          {
+            model: modelName,
+            collectionName: model.collection.collectionName,
+            operation: "aggregate",
+            filter,
+            sort,
+            executionTimeMs,
+          },
+          config,
+          true,
         );
-
-        const metrics = {
-          executionTimeMs,
-          docsExamined: normalized.stats.totalDocsExamined,
-          docsReturned: normalized.stats.nReturned,
-        };
-        if (!exceedsThreshold(metrics, config.thresholds)) return;
-
-        const advice = buildAdvice({
-          model: modelName,
-          collectionName,
-          operation: "aggregate",
-          filter,
-          sort,
-          explain: normalized,
-          executionTimeMs,
-          config,
-        });
-        const report = buildReport({
-          model: modelName,
-          operation: "aggregate",
-          filter,
-          sort,
-          executionTimeMs,
-          explain: normalized,
-          advice,
-          config,
-        });
-
-        await dispatch(report);
+        if (report) await dispatch(report);
       } catch (err) {
         // Explain errors must never surface to the application.
         process.stderr.write(

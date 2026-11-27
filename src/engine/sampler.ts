@@ -31,10 +31,37 @@ function stableStringify(value: unknown): string {
   return `{${pairs.join(",")}}`;
 }
 
-export function buildDedupeKey(model: string, filter: Record<string, unknown>): string {
+function isPlainObject(v: unknown): v is Record<string, unknown> {
+  if (typeof v !== "object" || v === null) return false;
+  const proto = Object.getPrototypeOf(v);
+  return proto === Object.prototype || proto === null;
+}
+
+/**
+ * Replace every value with "?" while keeping field names, operators and the
+ * structure of nested conditions / pipeline stages. Two queries that differ
+ * only in their values share a shape — and an execution plan.
+ * ObjectId, Date, RegExp and other class instances count as values.
+ */
+export function queryShape(value: unknown): unknown {
+  if (Array.isArray(value)) {
+    return value.some(isPlainObject) ? value.map(queryShape) : "?";
+  }
+  if (!isPlainObject(value)) return "?";
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(value)) out[k] = queryShape(v);
+  return out;
+}
+
+export function buildDedupeKey(
+  model: string,
+  filter: unknown,
+  sort?: Record<string, unknown>,
+): string {
   // Wrap in array so special characters in model names cannot produce the same
   // key as a different (model, filter) pair via separator injection.
-  return stableStringify([model, filter]);
+  // Sort direction is part of the plan, so it is kept verbatim.
+  return stableStringify([model, queryShape(filter), sort ?? null]);
 }
 
 // ---------------------------------------------------------------------------

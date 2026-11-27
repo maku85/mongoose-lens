@@ -5,6 +5,18 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+- `docsExamined` and `ratio` thresholds now take effect: a query that exceeds `executionTimeMs` is reported only if its explain also shows `docsExamined` or `ratio` at/above threshold. Previously both were ignored and every slow query was reported.
+- Deduplication keys on the query shape (model, field names, operators, sort) instead of the literal filter, so `{ email: "a" }` and `{ email: "b" }` are analysed once per window. Aggregates key on the whole pipeline shape.
+- Explain now keeps `limit`, `skip`, projection, `hint` and `collation`; single-document operations (`findOne`, `updateOne`, `deleteOne`, `findOneAnd*`) are explained with `limit: 1`. Previously they were explained as an unbounded `find`, inflating docs examined and ratio.
+
+### Fixed
+- Index suggestion no longer merges `$or` / `$nor` clauses into one compound index (MongoDB needs one index per `$or` clause); advice details say so.
+- Aggregate filter/sort are taken only from the leading `$match` / `$sort` stages, not from stages after `$group`, `$lookup`, etc.
+- Suggested `createIndex` command drops the deprecated `{ background: true }` option.
+
 ## [0.1.0] - 2026-05-05
 
 ### Added

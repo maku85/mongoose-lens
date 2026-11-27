@@ -153,6 +153,19 @@ describe("automatic query interception", () => {
 
     expect(reports).toHaveLength(0);
   });
+
+  it("does not emit a report for a slow query that examined few docs at a healthy ratio", async () => {
+    const reports: Array<LensReport> = [];
+    const User = makeUserModel((r) => reports.push(r), {
+      thresholds: { executionTimeMs: 0, docsExamined: 1000, ratio: 10 },
+    });
+
+    await User.create({ name: "Healthy", status: "active", age: 30 });
+    await User.find({ status: "active" }); // 1 examined, 1 returned
+    await flushAsync(300);
+
+    expect(reports).toHaveLength(0);
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -216,7 +229,7 @@ describe("circuit breaker", () => {
 // ---------------------------------------------------------------------------
 
 describe("deduplication", () => {
-  it("does not re-analyse the same filter within the dedup window", async () => {
+  it("does not re-analyse the same query shape within the dedup window", async () => {
     const reports: Array<LensReport> = [];
     const schema = new Schema({ status: String });
     schema.plugin(
@@ -238,9 +251,9 @@ describe("deduplication", () => {
 
     await M.create({ status: "active" });
 
-    // Same filter twice in quick succession
+    // Same query shape, different values — same plan, analysed once
     await M.find({ status: "active" });
-    await M.find({ status: "active" });
+    await M.find({ status: "inactive" });
     await flushAsync(500);
 
     expect(reports).toHaveLength(1);
@@ -297,6 +310,21 @@ describe(".lens() query helper", () => {
     expect(report.model).toBe("User");
     expect(report.stage).toBe("COLLSCAN");
     expect(report.advice.suggestedIndex).not.toBeNull();
+  });
+
+  it("explains findOne with limit 1, like the real query", async () => {
+    const User = makeUserModel(() => {});
+    await User.insertMany([
+      { name: "A", status: "active", age: 1 },
+      { name: "B", status: "active", age: 2 },
+      { name: "C", status: "active", age: 3 },
+    ]);
+
+    const report = await User.findOne({ status: "active" }).lens();
+
+    expect(report.operation).toBe("findOne");
+    expect(report.docsReturned).toBe(1);
+    expect(report.docsExamined).toBe(1);
   });
 
   it("lens() report reflects sort in the index suggestion", async () => {

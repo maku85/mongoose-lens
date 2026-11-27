@@ -9,27 +9,24 @@ import type { AdviceBlock } from "../types/report.types.js";
 
 export interface QueryMetrics {
   executionTimeMs: number;
-  /** May be unknown before explain runs — pass 0 and check after. */
   docsExamined: number;
   docsReturned: number;
 }
 
 /**
- * Returns true if any threshold is exceeded.
- * Called *before* explain (using only executionTimeMs) and *after*
- * (using full stats) depending on caller context.
+ * Post-explain gate: the query already passed the time threshold, so report it
+ * only if it also did too much work. A slow query that examined few documents
+ * at a healthy ratio (lock wait, network, big payload) has no index problem.
  */
-export function exceedsThreshold(
-  metrics: QueryMetrics,
+export function isInefficient(
+  docsExamined: number,
+  docsReturned: number,
   thresholds: ResolvedLensConfig["thresholds"],
 ): boolean {
-  if (metrics.executionTimeMs >= thresholds.executionTimeMs) return true;
-  if (metrics.docsExamined >= thresholds.docsExamined) return true;
-
-  const ratio = computeRatio(metrics.docsExamined, metrics.docsReturned);
-  if (ratio >= thresholds.ratio) return true;
-
-  return false;
+  return (
+    docsExamined >= thresholds.docsExamined ||
+    computeRatio(docsExamined, docsReturned) >= thresholds.ratio
+  );
 }
 
 export function computeRatio(docsExamined: number, docsReturned: number): number {

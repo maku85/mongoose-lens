@@ -107,7 +107,12 @@ function buildDetails(d: DetailsInput): string {
     ? `Suggested index follows the ESR rule (Equality → Sort → Range): ${JSON.stringify(d.suggestedIndex)}.`
     : "No index can be suggested — the filter is empty or covers no indexable fields.";
 
-  return [statsLine, stageAdvice, indexLine].filter(Boolean).join(" ");
+  const orLine =
+    "$or" in d.filter
+      ? "Each $or clause is planned separately and needs its own index — $or clauses are not part of this suggestion."
+      : "";
+
+  return [statsLine, stageAdvice, indexLine, orLine].filter(Boolean).join(" ");
 }
 
 function stageDetails(

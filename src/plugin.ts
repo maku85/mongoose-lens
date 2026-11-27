@@ -1,10 +1,13 @@
-import type { Model, Schema } from "mongoose";
-import { buildAdvice } from "./engine/advisor.js";
-import { buildReport } from "./engine/analyzer.js";
-import { normalizeExplain } from "./engine/explain.js";
+import type { Schema } from "mongoose";
+import { analyzeExplain } from "./engine/analyze.js";
 import { CircuitBreaker, DeduplicationCache, ExplainQueue } from "./engine/sampler.js";
 import { registerAggregateMiddleware } from "./middleware/aggregate.middleware.js";
-import { registerQueryMiddleware, skippedQueries } from "./middleware/query.middleware.js";
+import {
+  type QueryShape,
+  explainQuery,
+  registerQueryMiddleware,
+  skippedQueries,
+} from "./middleware/query.middleware.js";
 import { createTransports, dispatch } from "./transports/dispatch.js";
 import type { LensConfig, ResolvedLensConfig } from "./types/config.types.js";
 import type { LensReport } from "./types/report.types.js";
@@ -45,57 +48,22 @@ function resolveConfig(user: LensConfig): ResolvedLensConfig {
  * `executionStats.executionTimeMillis` — so the query is NOT executed twice
  * and the Mongoose middleware hooks are never re-triggered.
  */
-// Runtime shape of a Mongoose Query — avoids the 7-generic Query<...> type.
-interface QueryShape {
-  model: Model<unknown>;
-  getQuery(): Record<string, unknown>;
-  getOptions(): Record<string, unknown>;
-  op?: string;
-}
-
 async function runLensOnQuery(query: QueryShape, config: ResolvedLensConfig): Promise<LensReport> {
   const { model } = query;
-  const filter = query.getQuery();
-  const options = query.getOptions();
-  const sort = options.sort as Record<string, unknown> | undefined;
-  const modelName = model.modelName;
-  const collectionName = model.collection.collectionName;
-  const operation = query.op ?? "find";
-
-  const rawExplain = await model.collection
-    .find(filter, { sort: sort as Record<string, 1 | -1> | undefined })
-    .explain("executionStats");
-
-  const includeRaw = config.advice !== "human";
-  const normalized = normalizeExplain(
-    rawExplain as Parameters<typeof normalizeExplain>[0],
-    includeRaw,
-  );
-
-  // Use MongoDB's own timing from the explain run — avoids a second round-trip.
-  const executionTimeMs = normalized.stats.executionTimeMillis;
-
-  const advice = buildAdvice({
-    model: modelName,
-    collectionName,
-    operation,
-    filter,
-    sort,
-    explain: normalized,
-    executionTimeMs,
+  const rawExplain = await explainQuery(query);
+  // gate=false: .lens() always reports; timing comes from MongoDB's explain run.
+  return analyzeExplain(
+    rawExplain,
+    {
+      model: model.modelName,
+      collectionName: model.collection.collectionName,
+      operation: query.op ?? "find",
+      filter: query.getQuery(),
+      sort: query.getOptions().sort as Record<string, unknown> | undefined,
+    },
     config,
-  });
-
-  return buildReport({
-    model: modelName,
-    operation,
-    filter,
-    sort,
-    executionTimeMs,
-    explain: normalized,
-    advice,
-    config,
-  });
+    false,
+  ) as LensReport;
 }
 
 // ---------------------------------------------------------------------------
