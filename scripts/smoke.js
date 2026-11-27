@@ -7,11 +7,17 @@ const { tmpdir } = require("node:os");
 const { join, resolve } = require("node:path");
 
 const root = resolve(__dirname, "..");
+// When run from a lifecycle script (prepublishOnly) we inherit the outer npm
+// command's config, e.g. npm_config_dry_run, which stops `npm pack` writing.
+const env = Object.fromEntries(
+  Object.entries(process.env).filter(([k]) => !k.toLowerCase().startsWith("npm_config_")),
+);
 const dir = mkdtempSync(join(tmpdir(), "mongoose-lens-smoke-"));
 
 try {
   const tgz = execFileSync("npm", ["pack", "--silent", "--pack-destination", dir], {
     cwd: root,
+    env,
     encoding: "utf8",
   })
     .trim()

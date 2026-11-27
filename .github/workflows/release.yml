@@ -47,9 +47,19 @@ jobs:
       - name: Type-check
         run: pnpm typecheck
 
-      # prepublishOnly runs build + test + package smoke test before uploading.
+      # Separate steps so a failure is identifiable from the step name alone.
+      - name: Build
+        run: pnpm build
+
+      - name: Test
+        run: pnpm test
+
+      - name: Package smoke test (CJS + ESM)
+        run: pnpm smoke
+
+      # Checks above replace prepublishOnly, which would re-run all of them.
       - name: Publish
-        run: npm publish --provenance --access public
+        run: npm publish --provenance --access public --ignore-scripts
 
       - name: GitHub Release from CHANGELOG
         env:

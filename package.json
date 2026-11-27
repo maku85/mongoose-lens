@@ -34,7 +34,7 @@
   "author": "makuma85@gmail.com",
   "repository": {
     "type": "git",
-    "url": "https://github.com/maku85/mongoose-lens.git"
+    "url": "git+https://github.com/maku85/mongoose-lens.git"
   },
   "bugs": {
     "url": "https://github.com/maku85/mongoose-lens/issues"
