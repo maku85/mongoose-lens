@@ -24,6 +24,8 @@ export interface MongoExecutionStage {
   stage: string;
   inputStage?: MongoExecutionStage;
   inputStages?: Array<MongoExecutionStage>;
+  /** Sharded find: SHARD_MERGE lists each shard's own stage tree here. */
+  shards?: Array<{ executionStages?: MongoExecutionStage }>;
 }
 
 export interface MongoExecutionStats {
@@ -38,4 +40,11 @@ export interface MongoExplainDocument {
   executionStats?: MongoExecutionStats;
   /** Sharded clusters nest stats here. */
   executionStatsByShardName?: Record<string, { executionStats?: MongoExecutionStats }>;
+  /**
+   * Aggregate whose pipeline is not fully pushed into the query layer: the
+   * collection access is reported by the first stage's $cursor.
+   */
+  stages?: Array<{ $cursor?: { executionStats?: MongoExecutionStats } }>;
+  /** Sharded aggregate: one explain document per shard. */
+  shards?: Record<string, MongoExplainDocument>;
 }

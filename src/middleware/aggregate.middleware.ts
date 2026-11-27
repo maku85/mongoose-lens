@@ -66,8 +66,9 @@ export function registerAggregateMiddleware(schema: Schema, deps: MiddlewareDeps
     const pipeline = this.pipeline() as unknown as Array<PipelineStage>;
     const { filter, sort } = extractLeadingMatchSort(pipeline);
 
-    // Schema middleware only runs for Model.aggregate(), so model is always set.
-    const model = (this as unknown as { model: Model<unknown> }).model;
+    // Aggregate.model is a getter/setter *method* in Mongoose 8, not a property.
+    // Schema middleware only runs for Model.aggregate(), so it is always set.
+    const model = this.model() as Model<unknown>;
     const modelName = model.modelName;
 
     // Key on the whole pipeline shape: same $match, different stages ≠ same query.

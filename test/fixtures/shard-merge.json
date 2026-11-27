@@ -1,0 +1,20 @@
+{
+  "executionStats": {
+    "nReturned": 7,
+    "executionTimeMillis": 210,
+    "totalDocsExamined": 42000,
+    "executionStages": {
+      "stage": "SHARD_MERGE",
+      "shards": [
+        {
+          "shardName": "shard01",
+          "executionStages": { "stage": "FETCH", "inputStage": { "stage": "IXSCAN" } }
+        },
+        {
+          "shardName": "shard02",
+          "executionStages": { "stage": "COLLSCAN" }
+        }
+      ]
+    }
+  }
+}

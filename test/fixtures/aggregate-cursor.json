@@ -1,0 +1,28 @@
+{
+  "explainVersion": "1",
+  "stages": [
+    {
+      "$cursor": {
+        "queryPlanner": {},
+        "executionStats": {
+          "executionSuccess": true,
+          "nReturned": 25,
+          "executionTimeMillis": 3,
+          "totalKeysExamined": 0,
+          "totalDocsExamined": 50000,
+          "executionStages": {
+            "stage": "PROJECTION_SIMPLE",
+            "inputStage": { "stage": "COLLSCAN", "direction": "forward" }
+          }
+        }
+      },
+      "nReturned": 25,
+      "executionTimeMillisEstimate": 3
+    },
+    {
+      "$group": { "_id": "$g", "n": { "$sum": { "$const": 1 } } },
+      "nReturned": 5,
+      "executionTimeMillisEstimate": 0
+    }
+  ]
+}

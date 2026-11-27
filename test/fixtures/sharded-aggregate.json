@@ -1,0 +1,30 @@
+{
+  "mergeType": "mongos",
+  "shards": {
+    "shard01": {
+      "host": "shard01:27018",
+      "stages": [
+        {
+          "$cursor": {
+            "executionStats": {
+              "nReturned": 10,
+              "executionTimeMillis": 120,
+              "totalDocsExamined": 30000,
+              "executionStages": { "stage": "COLLSCAN" }
+            }
+          }
+        },
+        { "$group": { "_id": "$g" } }
+      ]
+    },
+    "shard02": {
+      "host": "shard02:27018",
+      "executionStats": {
+        "nReturned": 4,
+        "executionTimeMillis": 80,
+        "totalDocsExamined": 400,
+        "executionStages": { "stage": "FETCH", "inputStage": { "stage": "IXSCAN" } }
+      }
+    }
+  }
+}

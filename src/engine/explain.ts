@@ -35,11 +35,13 @@ function findDominantStage(node: MongoExecutionStage | undefined): QueryStage {
     if (stageRank(child) > stageRank(best)) best = child;
   }
 
-  if (node.inputStages) {
-    for (const child of node.inputStages) {
-      const s = findDominantStage(child);
-      if (stageRank(s) > stageRank(best)) best = s;
-    }
+  const children = [
+    ...(node.inputStages ?? []),
+    ...(node.shards ?? []).map((s) => s.executionStages),
+  ];
+  for (const child of children) {
+    const s = findDominantStage(child);
+    if (stageRank(s) > stageRank(best)) best = s;
   }
 
   const known: Array<QueryStage> = ["COLLSCAN", "IXSCAN", "FETCH", "SORT"];
@@ -57,15 +59,14 @@ interface RawStats {
   executionStages?: MongoExecutionStage;
 }
 
-function mergeShardStats(shards: Record<string, { executionStats?: RawStats }>): RawStats {
+function mergeShardStats(shards: Array<RawStats | undefined>): RawStats {
   let nReturned = 0;
   let totalDocsExamined = 0;
   let executionTimeMillis = 0;
   let dominantStageNode: MongoExecutionStage | undefined;
   let bestRank = -1;
 
-  for (const shard of Object.values(shards)) {
-    const s = shard.executionStats;
+  for (const s of shards) {
     if (!s) continue;
     nReturned += s.nReturned ?? 0;
     totalDocsExamined += s.totalDocsExamined ?? 0;
@@ -86,6 +87,21 @@ function mergeShardStats(shards: Record<string, { executionStats?: RawStats }>):
   return { nReturned, totalDocsExamined, executionTimeMillis, executionStages: dominantStageNode };
 }
 
+/** Find the execution stats in any of the explain layouts MongoDB returns. */
+function extractStats(doc: MongoExplainDocument): RawStats | undefined {
+  const byShard = doc.executionStatsByShardName;
+  if (byShard && Object.keys(byShard).length > 0) {
+    return mergeShardStats(Object.values(byShard).map((s) => s.executionStats as RawStats));
+  }
+  if (doc.executionStats) return doc.executionStats as RawStats;
+  const cursorStats = doc.stages?.[0]?.$cursor?.executionStats;
+  if (cursorStats) return cursorStats as RawStats;
+  if (doc.shards && Object.keys(doc.shards).length > 0) {
+    return mergeShardStats(Object.values(doc.shards).map(extractStats));
+  }
+  return undefined;
+}
+
 // ---------------------------------------------------------------------------
 // Public API
 // ---------------------------------------------------------------------------
@@ -96,23 +112,16 @@ function mergeShardStats(shards: Record<string, { executionStats?: RawStats }>):
  * Handles:
  *  - Standard standalone/replica-set format  (executionStats)
  *  - Sharded format  (executionStatsByShardName)
+ *  - Aggregate with non-pushed-down stages  (stages[0].$cursor.executionStats)
+ *  - Sharded aggregate  (shards.<name>, each in any of the layouts above)
+ *  - Sharded find  (SHARD_MERGE with shards[].executionStages)
  *  - Missing fields  (returns safe zeros + UNKNOWN)
  */
 export function normalizeExplain(
   doc: MongoExplainDocument,
   includeRaw: boolean,
 ): NormalizedExplain {
-  let raw: RawStats;
-
-  if (doc.executionStatsByShardName && Object.keys(doc.executionStatsByShardName).length > 0) {
-    raw = mergeShardStats(
-      doc.executionStatsByShardName as Record<string, { executionStats?: RawStats }>,
-    );
-  } else if (doc.executionStats) {
-    raw = doc.executionStats as RawStats;
-  } else {
-    raw = { nReturned: 0, totalDocsExamined: 0, executionTimeMillis: 0 };
-  }
+  const raw = extractStats(doc) ?? { nReturned: 0, totalDocsExamined: 0, executionTimeMillis: 0 };
 
   return {
     stats: {

@@ -169,6 +169,30 @@ describe("automatic query interception", () => {
 });
 
 // ---------------------------------------------------------------------------
+// Aggregate interception
+// ---------------------------------------------------------------------------
+
+describe("automatic aggregate interception", () => {
+  it("reports a pipeline with stages after $match (explain in stages[].$cursor)", async () => {
+    const { promise, handler } = captureReport();
+    const User = makeUserModel(handler);
+
+    await User.insertMany([
+      { name: "A", status: "active", age: 1 },
+      { name: "B", status: "inactive", age: 2 },
+    ]);
+
+    await User.aggregate([{ $match: { status: "active" } }, { $group: { _id: "$age" } }]);
+    const report = await promise;
+
+    expect(report.operation).toBe("aggregate");
+    expect(report.stage).toBe("COLLSCAN");
+    expect(report.docsExamined).toBe(2);
+    expect(report.advice.suggestedIndex).toEqual({ status: 1 });
+  });
+});
+
+// ---------------------------------------------------------------------------
 // Sampling
 // ---------------------------------------------------------------------------
 
