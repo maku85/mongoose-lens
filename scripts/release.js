@@ -1,17 +1,27 @@
 "use strict";
 // Release helper — run with: pnpm release [patch|minor|major]
 // Steps:
-//   1. Checks git working tree is clean
-//   2. Bumps version (npm version → commit + tag)
-//   3. Pushes commit and tag to origin
-//   4. Publishes to npm (prepublishOnly runs build + tests automatically)
+//   1. Checks: on main, clean tree, in sync with origin, [Unreleased] not empty
+//   2. Bumps package.json and moves [Unreleased] to a dated version section
+//   3. Commits, tags vX.Y.Z and pushes both
+// Publishing is done by .github/workflows/release.yml when the tag arrives.
 
-const { execSync } = require("child_process");
+const { execSync } = require("node:child_process");
+const { readFileSync, writeFileSync } = require("node:fs");
+const { join } = require("node:path");
 
 const bump = process.argv[2];
 if (!["patch", "minor", "major"].includes(bump)) {
-  console.error("Usage: pnpm release [patch|minor|major]");
+  fail("Usage: pnpm release [patch|minor|major]");
+}
+
+function fail(msg) {
+  console.error(msg);
   process.exit(1);
+}
+
+function sh(cmd) {
+  return execSync(cmd, { encoding: "utf8" }).trim();
 }
 
 function run(cmd) {
@@ -19,21 +29,39 @@ function run(cmd) {
   execSync(cmd, { stdio: "inherit" });
 }
 
-// Ensure working tree is clean
-const status = execSync("git status --porcelain").toString().trim();
-if (status) {
-  console.error("Working tree is not clean. Commit or stash your changes first.");
-  process.exit(1);
+// --- checks -----------------------------------------------------------------
+
+if (sh("git rev-parse --abbrev-ref HEAD") !== "main") fail("Release from main only.");
+if (sh("git status --porcelain")) fail("Working tree is not clean. Commit or stash first.");
+run("git fetch origin main --tags");
+if (sh("git rev-parse HEAD") !== sh("git rev-parse origin/main")) {
+  fail("Local main differs from origin/main. Pull or push first.");
 }
 
+const changelogPath = join(__dirname, "..", "CHANGELOG.md");
+const changelog = readFileSync(changelogPath, "utf8");
+const unreleased = /^## \[Unreleased\]\n([\s\S]*?)(?=^## \[)/m.exec(changelog);
+if (!unreleased || !unreleased[1].trim()) fail("CHANGELOG.md has no [Unreleased] entries.");
+
+// --- bump + changelog -------------------------------------------------------
+
 run(`npm version ${bump} --no-git-tag-version`);
+const { version } = JSON.parse(readFileSync(join(__dirname, "..", "package.json"), "utf8"));
+const tag = `v${version}`;
+if (sh(`git tag -l ${tag}`)) fail(`Tag ${tag} already exists.`);
 
-const version = require("../package.json").version;
+const today = new Date().toISOString().slice(0, 10);
+writeFileSync(
+  changelogPath,
+  changelog.replace("## [Unreleased]\n", `## [Unreleased]\n\n## [${version}] - ${today}\n`),
+);
 
-run(`git add package.json`);
-run(`git commit -m "chore: release v${version}"`);
-run(`git tag v${version}`);
-run(`git push && git push --tags`);
-run(`pnpm publish --no-git-checks`);
+// --- commit, tag, push ------------------------------------------------------
 
-console.log(`\n✓ v${version} published`);
+run("git add package.json CHANGELOG.md");
+run(`git commit -m "chore: release ${tag}"`);
+run(`git tag -a ${tag} -m "${tag}"`);
+run(`git push --atomic origin main ${tag}`);
+
+console.log(`\n✓ ${tag} pushed — the Release workflow publishes it to npm.`);
+console.log("  https://github.com/maku85/mongoose-lens/actions/workflows/release.yml");
