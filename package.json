@@ -1,9 +1,16 @@
 {
   "name": "mongoose-lens",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Slow query interceptor and index advisor for Mongoose 8+",
   "license": "MIT",
-  "keywords": ["mongoose", "mongodb", "slow-query", "performance", "index", "explain"],
+  "keywords": [
+    "mongoose",
+    "mongodb",
+    "slow-query",
+    "performance",
+    "index",
+    "explain"
+  ],
   "sideEffects": false,
   "main": "./dist/cjs/index.js",
   "module": "./dist/esm/index.js",

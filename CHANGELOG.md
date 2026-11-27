@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-11-27
+
 ### Changed
 - `docsExamined` and `ratio` thresholds now take effect: a query that exceeds `executionTimeMs` is reported only if its explain also shows `docsExamined` or `ratio` at/above threshold. Previously both were ignored and every slow query was reported.
 - Deduplication keys on the query shape (model, field names, operators, sort) instead of the literal filter, so `{ email: "a" }` and `{ email: "b" }` are analysed once per window. Aggregates key on the whole pipeline shape.
