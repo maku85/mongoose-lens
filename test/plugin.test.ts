@@ -104,7 +104,7 @@ describe("automatic query interception", () => {
 
     expect(report.model).toBe("User");
     expect(report.operation).toBe("find");
-    expect(report.filter).toMatchObject({ status: "active" });
+    expect(report.filter).toEqual({ status: "?" }); // redact is on by default
     expect(typeof report.executionTimeMs).toBe("number");
     expect(["warning", "critical"]).toContain(report.severity);
     expect(report.advice.summary).toBeTruthy();
@@ -483,5 +483,57 @@ describe("failure isolation", () => {
 
     expect(report.model).toBe("User");
     expect(stderr.mock.calls.join("")).toContain("transport error: Error: transport boom");
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Redaction — filter values never reach reports unless redact: false
+// ---------------------------------------------------------------------------
+
+describe("redact", () => {
+  it("masks filter values by default but keeps fields, operators and index advice", async () => {
+    const { promise, handler } = captureReport();
+    const User = makeUserModel(handler);
+    await User.create({ name: "R", status: "active", age: 30 });
+
+    await User.find({ status: "active", age: { $gte: 18 } }).sort({ age: -1 });
+    const report = await promise;
+
+    expect(report.filter).toEqual({ status: "?", age: { $gte: "?" } });
+    expect(report.sort).toEqual({ age: -1 });
+    expect(report.advice.suggestedIndex).toEqual({ status: 1, age: -1 });
+    expect(JSON.stringify(report)).not.toContain("active");
+  });
+
+  it("masks the leading $match of an aggregate", async () => {
+    const { promise, handler } = captureReport();
+    const User = makeUserModel(handler);
+    await User.create({ name: "R", status: "active", age: 30 });
+
+    await User.aggregate([{ $match: { status: "active" } }, { $group: { _id: "$age" } }]);
+    const report = await promise;
+
+    expect(report.filter).toEqual({ status: "?" });
+  });
+
+  it("omits raw explain when redacting, even with advice 'both'", async () => {
+    const User = makeUserModel(() => {}, { advice: "both" });
+    await User.create({ name: "R", status: "active", age: 30 });
+
+    const report = await User.find({ status: "active" }).lens();
+
+    expect(report.raw).toBeUndefined();
+    expect(report.advice.details).toBeTruthy();
+    expect(JSON.stringify(report)).not.toContain("active");
+  });
+
+  it("keeps real values and raw explain with redact: false", async () => {
+    const User = makeUserModel(() => {}, { advice: "both", redact: false });
+    await User.create({ name: "R", status: "active", age: 30 });
+
+    const report = await User.find({ status: "active" }).lens();
+
+    expect(report.filter).toEqual({ status: "active" });
+    expect(report.raw).toBeDefined();
   });
 });

@@ -54,20 +54,22 @@ await User.find({ status: 'active' }).sort({ createdAt: -1 }).limit(20)
 ```
 
 ```text
-[mongoose-lens] ✖ critical  2026-11-28T15:25:29.725Z
-  User.find  15ms
+[mongoose-lens] ✖ critical  2026-11-28T16:18:41.092Z
+  User.find  14ms
 
   Stage:      COLLSCAN
   Examined:   50,000 docs → returned 20 (ratio 2500.0:1)
   Summary:    Full collection scan on User.find — no index covers this filter.
   Index:      db.users.createIndex({"status":1,"createdAt":-1})
-  Details:    Examined 50,000 docs, returned 20 (ratio 2500.0:1), took 15ms. MongoDB
+  Details:    Examined 50,000 docs, returned 20 (ratio 2500.0:1), took 14ms. MongoDB
               scanned every document because no index covers {status}. Performance
               will degrade linearly with collection growth. Suggested index follows
               the ESR rule (Equality → Sort → Range): {"status":1,"createdAt":-1}.
-  Filter:     {"status":"active"}
+  Filter:     {"status":"?"}
   Sort:       {"createdAt":-1}
 ```
+
+Filter values are masked by default — see [`redact`](#configuration).
 
 The same data is available as a typed [`LensReport`](#lensreport-shape) object in the `json` and `custom` transports.
 
@@ -115,7 +117,13 @@ mongooseLens({
   // 'human' (default) — readable summary + details text
   // 'raw'   — empty text fields, LensReport.raw contains the full explain
   // 'both'  — readable text AND LensReport.raw
+  // ('raw' and 'both' need redact: false — raw is omitted while redacting)
   advice: 'human',
+
+  // Replace filter values with "?" in every report ({"email":"?"}); fields,
+  // operators and sort are kept, index advice is unaffected. Also omits
+  // LensReport.raw, which repeats the values. Set false to see real values.
+  redact: true,
 
   transport: [
     { type: 'console' },
@@ -129,7 +137,7 @@ All fields are optional. Missing fields fall back to defaults.
 
 ### Running in production
 
-- **Reports contain your filter values** (`filter`, `sort`, and the full explain in `raw`). If filters carry personal data or secrets — emails, tokens — keep reports away from shared logs, or redact them in a `custom` transport.
+- **Filter values are masked by default** (`redact: true`): reports show `{"email":"?"}`, never the email. Field names, operators and sort directions are still visible. With `redact: false` reports carry the real values and `raw` the full explain: keep them away from shared logs if filters can contain personal data or secrets.
 - **Each explain runs the query plan again** on MongoDB. Lower `sampling.rate` (e.g. `0.1`) on busy services; the circuit breaker caps the worst case at `maxExplainsPerWindow` explains per window.
 - Deduplication and the circuit breaker are **per process**: with N app instances, expect up to N explains of the same query shape per window.
 
@@ -139,7 +147,7 @@ All fields are optional. Missing fields fall back to defaults.
 interface LensReport {
   model:           string;          // e.g. "User"
   operation:       string;          // e.g. "find"
-  filter:          Record<string, unknown>;
+  filter:          Record<string, unknown>;  // values are "?" unless redact: false
   sort?:           Record<string, unknown>;
   stage:           QueryStage;      // "COLLSCAN" | "IXSCAN" | "SORT" | "FETCH" | …
   severity:        "warning" | "critical";
@@ -154,7 +162,7 @@ interface LensReport {
     suggestedIndex: Record<string, 1 | -1> | null;
     indexCommand:   string | null;
   };
-  raw?: object;                     // full explain output (opt-in)
+  raw?: object;                     // full explain (advice 'raw'/'both', only with redact: false)
 }
 ```
 

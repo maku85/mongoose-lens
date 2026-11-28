@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Mongoose 9 support: peer dependency is now `^8.0.0 || ^9.0.0`; CI tests Mongoose 9 on Node 22, 24 and 26 and Mongoose 8 on Node 22.
 
 ### Changed
+- **Filter values are masked by default** (new `redact` option, default `true`): `report.filter` keeps field names and operators but every value becomes `"?"`, and `report.raw` is omitted because the explain repeats the values. Applies to all transports and `.lens()`; index advice is unchanged. Set `redact: false` for the 0.2.0 behaviour.
 - Requires Node.js ≥ 22 (`engines`). Node 18 and 20 are end-of-life and no longer tested; Mongoose 9 and the MongoDB driver 7 require Node ≥ 20.19.
 
 ### Fixed

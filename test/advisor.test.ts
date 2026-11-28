@@ -16,6 +16,7 @@ const BASE_CONFIG: ResolvedLensConfig = {
   explainConcurrency: 2,
   transport: [],
   advice: "human",
+  redact: false,
 };
 
 // ---------------------------------------------------------------------------

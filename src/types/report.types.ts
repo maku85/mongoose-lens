@@ -21,9 +21,10 @@ export interface LensReport {
   ratio: number;
   stage: QueryStage;
   severity: Severity;
+  /** Query filter; every value is "?" unless LensConfig.redact is false. */
   filter: Record<string, unknown>;
   sort?: Record<string, unknown>;
   advice: AdviceBlock;
-  /** Full explain output — only present when LensConfig.advice === 'raw' | 'both'. */
+  /** Full explain output — only when LensConfig.advice is 'raw' | 'both' and redact is false. */
   raw?: object;
 }
