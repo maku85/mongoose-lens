@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-11-28
+
 ### Added
 - Mongoose 9 support: peer dependency is now `^8.0.0 || ^9.0.0`; CI tests Mongoose 9 on Node 22, 24 and 26 and Mongoose 8 on Node 22.
 
