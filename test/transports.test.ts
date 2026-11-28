@@ -23,6 +23,7 @@ const REPORT: LensReport = {
   sort: { createdAt: -1 },
   advice: {
     summary: "Full collection scan on User.find — no index covers this filter.",
+    existingIndex: null,
     suggestedIndex: { status: 1, createdAt: -1 },
     indexCommand: 'db.users.createIndex({"status":1,"createdAt":-1})',
     details: "Examined 50,000 docs.",

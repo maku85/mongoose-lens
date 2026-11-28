@@ -144,6 +144,7 @@ describe("buildReport", () => {
       explain: explained,
       advice: {
         summary: "Full scan",
+        existingIndex: null,
         suggestedIndex: { status: 1 },
         indexCommand: 'db.users.createIndex({"status":1})',
         details: "No index found.",
@@ -171,7 +172,13 @@ describe("buildReport", () => {
       filter: {},
       executionTimeMs: 300,
       explain: explained,
-      advice: { summary: "", suggestedIndex: null, indexCommand: null, details: "" },
+      advice: {
+        summary: "",
+        existingIndex: null,
+        suggestedIndex: null,
+        indexCommand: null,
+        details: "",
+      },
       config: { ...BASE_CONFIG, advice: "both" },
     });
     expect(report.raw).toBeDefined();
@@ -186,7 +193,13 @@ describe("buildReport", () => {
       sort: { createdAt: -1 },
       executionTimeMs: 210,
       explain: explained,
-      advice: { summary: "", suggestedIndex: null, indexCommand: null, details: "" },
+      advice: {
+        summary: "",
+        existingIndex: null,
+        suggestedIndex: null,
+        indexCommand: null,
+        details: "",
+      },
       config: BASE_CONFIG,
     });
     expect(report.sort).toEqual({ createdAt: -1 });

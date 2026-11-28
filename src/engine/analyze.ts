@@ -1,5 +1,5 @@
 import type { ResolvedLensConfig } from "../types/config.types.js";
-import type { LensReport } from "../types/report.types.js";
+import type { ExistingIndex, LensReport } from "../types/report.types.js";
 import { buildAdvice } from "./advisor.js";
 import { buildReport, isInefficient } from "./analyzer.js";
 import { normalizeExplain } from "./explain.js";
@@ -13,6 +13,8 @@ export interface AnalyzeContext {
   sort?: Record<string, unknown>;
   /** Measured wall-clock time. Omit to use MongoDB's own explain timing. */
   executionTimeMs?: number;
+  /** Indexes on the collection, when they could be read. */
+  indexes?: Array<ExistingIndex>;
 }
 
 /**

@@ -1,10 +1,16 @@
 import type { ResolvedLensConfig } from "../types/config.types.js";
 import type { NormalizedExplain, QueryStage } from "../types/explain.types.js";
-import type { AdviceBlock, IndexKeyType } from "../types/report.types.js";
+import type {
+  AdviceBlock,
+  ExistingIndex,
+  ExistingIndexMatch,
+  IndexKeyType,
+} from "../types/report.types.js";
 import {
   buildIndexCommand,
   buildIndexSpec,
   categorizeFilterFields,
+  matchExistingIndex,
 } from "../utils/index-suggester.js";
 import { computeRatio } from "./analyzer.js";
 
@@ -21,6 +27,8 @@ export interface AdvisorInput {
   explain: NormalizedExplain;
   executionTimeMs: number;
   config: ResolvedLensConfig;
+  /** Indexes on the collection; omitted when they could not be read. */
+  indexes?: Array<ExistingIndex>;
 }
 
 /**
@@ -35,13 +43,23 @@ export function buildAdvice(input: AdvisorInput): AdviceBlock {
 
   const filterFields = categorizeFilterFields(input.filter);
   const suggestedIndex = buildIndexSpec(filterFields, input.sort);
-  const indexCommand = suggestedIndex
-    ? buildIndexCommand(input.collectionName, suggestedIndex)
-    : null;
+  const existingIndex =
+    suggestedIndex && input.indexes
+      ? matchExistingIndex(
+          suggestedIndex,
+          input.indexes,
+          filterFields.filter((f) => f.category === "equality").map((f) => f.field),
+        )
+      : null;
+  // Nothing to create when an existing index already serves the suggestion.
+  const indexCommand =
+    suggestedIndex && existingIndex?.relation !== "covers"
+      ? buildIndexCommand(input.collectionName, suggestedIndex)
+      : null;
 
   if (input.config.advice === "raw") {
     // Human text is suppressed — report will carry the raw explain instead.
-    return { summary: "", suggestedIndex, indexCommand, details: "" };
+    return { summary: "", suggestedIndex, existingIndex, indexCommand, details: "" };
   }
 
   const summary = buildSummary(input.model, input.operation, dominantStage);
@@ -56,9 +74,10 @@ export function buildAdvice(input: AdvisorInput): AdviceBlock {
     filter: input.filter,
     sort: input.sort,
     suggestedIndex,
+    existingIndex,
   });
 
-  return { summary, suggestedIndex, indexCommand, details };
+  return { summary, suggestedIndex, existingIndex, indexCommand, details };
 }
 
 // ---------------------------------------------------------------------------
@@ -91,6 +110,7 @@ interface DetailsInput {
   filter: Record<string, unknown>;
   sort?: Record<string, unknown>;
   suggestedIndex: Record<string, IndexKeyType> | null;
+  existingIndex: ExistingIndexMatch | null;
 }
 
 function buildDetails(d: DetailsInput): string {
@@ -103,9 +123,7 @@ function buildDetails(d: DetailsInput): string {
 
   const stageAdvice = stageDetails(d.stage, d.filter, d.sort);
 
-  const indexLine = d.suggestedIndex
-    ? `Suggested index follows the ESR rule (Equality → Sort → Range): ${JSON.stringify(d.suggestedIndex)}.`
-    : "No index can be suggested — the filter is empty or covers no indexable fields.";
+  const indexLine = indexAdvice(d);
 
   const orLine =
     "$or" in d.filter
@@ -113,6 +131,24 @@ function buildDetails(d: DetailsInput): string {
       : "";
 
   return [statsLine, stageAdvice, indexLine, orLine].filter(Boolean).join(" ");
+}
+
+function indexAdvice(d: DetailsInput): string {
+  if (!d.suggestedIndex) {
+    return "No index can be suggested — the filter is empty or covers no indexable fields.";
+  }
+  const spec = JSON.stringify(d.suggestedIndex);
+  const existing = d.existingIndex;
+  if (existing?.relation === "covers") {
+    const name = `${existing.name} ${JSON.stringify(existing.key)}`;
+    return d.stage === "COLLSCAN"
+      ? `Index ${name} already covers ${spec}, but MongoDB did not use it: check collation, partial filter expression or hints.`
+      : `Index ${name} already covers ${spec} and is used: a new index will not help. The filter is not selective enough — narrow it, or project only indexed fields for a covered query.`;
+  }
+  const esr = `Suggested index follows the ESR rule (Equality → Sort → Range): ${spec}.`;
+  return existing?.relation === "prefix"
+    ? `${esr} It extends existing index ${existing.name} ${JSON.stringify(existing.key)}, which becomes redundant once the new one is built (check it is not unique, partial or used in hints before dropping it).`
+    : esr;
 }
 
 function stageDetails(

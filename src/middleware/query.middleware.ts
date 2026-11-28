@@ -1,5 +1,6 @@
 import type { MongooseQueryMiddleware, Schema } from "mongoose";
 import { analyzeExplain } from "../engine/analyze.js";
+import type { IndexCache } from "../engine/indexes.js";
 import {
   type CircuitBreaker,
   type DeduplicationCache,
@@ -53,6 +54,7 @@ export interface MiddlewareDeps {
   dedup: DeduplicationCache;
   breaker: CircuitBreaker;
   queue: ExplainQueue;
+  indexes: IndexCache;
   dispatch: (report: LensReport) => Promise<void>;
 }
 
@@ -68,6 +70,7 @@ export interface QueryShape {
     collection: {
       collectionName: string;
       find(filter: unknown, options?: unknown): { explain(v: string): Promise<unknown> };
+      indexes(): Promise<Array<{ name?: unknown; key?: unknown }>>;
     };
   };
   op?: string;
@@ -101,7 +104,7 @@ export function explainQuery(query: QueryShape): Promise<unknown> {
 // ---------------------------------------------------------------------------
 
 export function registerQueryMiddleware(schema: Schema, deps: MiddlewareDeps): void {
-  const { config, dedup, breaker, queue, dispatch } = deps;
+  const { config, dedup, breaker, queue, indexes, dispatch } = deps;
 
   schema.pre(QUERY_OPS, function (this: QueryShape) {
     timers.set(this, Date.now());
@@ -131,7 +134,10 @@ export function registerQueryMiddleware(schema: Schema, deps: MiddlewareDeps): v
 
     queue.enqueue(async () => {
       try {
-        const rawExplain = await explainQuery(this);
+        const [rawExplain, collectionIndexes] = await Promise.all([
+          explainQuery(this),
+          indexes.get(model.collection),
+        ]);
         const report = analyzeExplain(
           rawExplain,
           {
@@ -141,6 +147,7 @@ export function registerQueryMiddleware(schema: Schema, deps: MiddlewareDeps): v
             filter,
             sort,
             executionTimeMs,
+            indexes: collectionIndexes,
           },
           config,
           true,

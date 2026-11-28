@@ -3,7 +3,11 @@ import { buildAdvice } from "../src/engine/advisor";
 import { normalizeExplain } from "../src/engine/explain";
 import type { ResolvedLensConfig } from "../src/types/config.types";
 import type { MongoExplainDocument } from "../src/types/explain.types";
-import { buildIndexSpec, categorizeFilterFields } from "../src/utils/index-suggester";
+import {
+  buildIndexSpec,
+  categorizeFilterFields,
+  matchExistingIndex,
+} from "../src/utils/index-suggester";
 
 import collscan from "./fixtures/collscan.json";
 import ixscanHighRatio from "./fixtures/ixscan-high-ratio.json";
@@ -312,5 +316,128 @@ describe("geospatial index advice", () => {
       config: BASE_CONFIG,
     });
     expect(advice.indexCommand).toBe('db.places.createIndex({"loc":"2dsphere"})');
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Existing indexes
+// ---------------------------------------------------------------------------
+
+describe("matchExistingIndex", () => {
+  const idx = (name: string, key: Record<string, 1 | -1 | "2dsphere" | "2d">) => ({ name, key });
+  const ID = idx("_id_", { _id: 1 });
+
+  it("reports an index with the same keys as covering the suggestion", () => {
+    expect(matchExistingIndex({ status: 1 }, [ID, idx("status_1", { status: 1 })])).toEqual({
+      name: "status_1",
+      key: { status: 1 },
+      relation: "covers",
+    });
+  });
+
+  it("reports a longer index that starts with the suggested keys as covering", () => {
+    const existing = idx("s_a", { status: 1, age: -1, name: 1 });
+    expect(matchExistingIndex({ status: 1, age: -1 }, [existing])?.relation).toBe("covers");
+  });
+
+  it("treats an index with every direction reversed as covering", () => {
+    const existing = idx("s_a", { status: -1, age: 1 });
+    expect(matchExistingIndex({ status: 1, age: -1 }, [existing])?.relation).toBe("covers");
+  });
+
+  it("reports an index that is a prefix of the suggestion as one to extend", () => {
+    expect(matchExistingIndex({ status: 1, age: -1 }, [idx("status_1", { status: 1 })])).toEqual({
+      name: "status_1",
+      key: { status: 1 },
+      relation: "prefix",
+    });
+  });
+
+  it("prefers a covering index over a prefix", () => {
+    const indexes = [idx("status_1", { status: 1 }), idx("s_a", { status: 1, age: -1 })];
+    expect(matchExistingIndex({ status: 1, age: -1 }, indexes)?.name).toBe("s_a");
+  });
+
+  it("ignores unrelated indexes and a different key order", () => {
+    const indexes = [ID, idx("age_1", { age: 1 }), idx("a_s", { age: -1, status: 1 })];
+    expect(matchExistingIndex({ status: 1, age: -1 }, indexes, ["status"])).toBeNull();
+  });
+
+  it("ignores the direction of equality keys, not of sort keys", () => {
+    // status is an equality match: {status:-1} reads the same as {status:1}
+    expect(
+      matchExistingIndex({ status: 1, age: -1 }, [idx("s_a", { status: -1, age: -1 })], ["status"])
+        ?.relation,
+    ).toBe("covers");
+    // only age orders the result, reversed as a whole: MongoDB scans backwards
+    expect(
+      matchExistingIndex({ status: 1, age: -1 }, [idx("s_a", { status: 1, age: 1 })], ["status"])
+        ?.relation,
+    ).toBe("covers");
+    // two sort keys in mixed directions cannot be served by scanning backwards
+    expect(
+      matchExistingIndex(
+        { status: 1, a: 1, b: -1 },
+        [idx("s_a_b", { status: 1, a: 1, b: 1 })],
+        ["status"],
+      ),
+    ).toBeNull();
+  });
+
+  it("matches geospatial key types exactly", () => {
+    expect(
+      matchExistingIndex({ loc: "2dsphere" }, [idx("loc_2dsphere", { loc: "2dsphere" })])?.relation,
+    ).toBe("covers");
+    expect(matchExistingIndex({ loc: "2dsphere" }, [idx("loc_1", { loc: 1 })])).toBeNull();
+  });
+});
+
+describe("buildAdvice with existing indexes", () => {
+  const base = {
+    model: "User",
+    collectionName: "users",
+    operation: "find",
+    filter: { status: "active" },
+    explain: normalizeExplain(ixscanHighRatio as MongoExplainDocument, false),
+    executionTimeMs: 300,
+    config: BASE_CONFIG,
+  };
+
+  it("drops the createIndex command when an index already covers the suggestion", () => {
+    const advice = buildAdvice({ ...base, indexes: [{ name: "status_1", key: { status: 1 } }] });
+    expect(advice.suggestedIndex).toEqual({ status: 1 });
+    expect(advice.indexCommand).toBeNull();
+    expect(advice.existingIndex).toEqual({
+      name: "status_1",
+      key: { status: 1 },
+      relation: "covers",
+    });
+    expect(advice.details).toContain("status_1");
+    expect(advice.details).not.toContain("Suggested index follows the ESR rule");
+  });
+
+  it("keeps the command and names the index it extends", () => {
+    const advice = buildAdvice({
+      ...base,
+      sort: { createdAt: -1 },
+      indexes: [{ name: "status_1", key: { status: 1 } }],
+    });
+    expect(advice.indexCommand).toBe('db.users.createIndex({"status":1,"createdAt":-1})');
+    expect(advice.existingIndex?.relation).toBe("prefix");
+    expect(advice.details).toContain("extends existing index status_1");
+  });
+
+  it("drops the command in raw mode too", () => {
+    const advice = buildAdvice({
+      ...base,
+      config: { ...BASE_CONFIG, advice: "raw" },
+      indexes: [{ name: "status_1", key: { status: 1 } }],
+    });
+    expect(advice.indexCommand).toBeNull();
+    expect(advice.existingIndex?.relation).toBe("covers");
+  });
+
+  it("reports existingIndex null without index information", () => {
+    expect(buildAdvice(base).existingIndex).toBeNull();
   });
 });

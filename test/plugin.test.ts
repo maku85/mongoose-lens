@@ -607,3 +607,79 @@ describe("geospatial index advice (end to end)", () => {
     });
   }
 });
+
+// ---------------------------------------------------------------------------
+// Existing indexes — real indexes on MongoDB
+// ---------------------------------------------------------------------------
+
+describe("existing indexes", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  async function seed(User: ReturnType<typeof makeUserModel>) {
+    await User.insertMany(
+      Array.from({ length: 40 }, (_, i) => ({ name: `u${i}`, status: i % 2 ? "a" : "b", age: i })),
+    );
+  }
+
+  it("does not suggest creating an index that already exists", async () => {
+    const { promise, handler } = captureReport();
+    const User = makeUserModel(handler);
+    await seed(User);
+    await User.collection.createIndex({ status: 1 });
+
+    await User.find({ status: "a" });
+    const report = await promise;
+
+    expect(report.stage).not.toBe("COLLSCAN");
+    expect(report.advice.indexCommand).toBeNull();
+    expect(report.advice.existingIndex).toEqual({
+      name: "status_1",
+      key: { status: 1 },
+      relation: "covers",
+    });
+  });
+
+  it("suggests extending an index that is a prefix of the suggestion", async () => {
+    const { promise, handler } = captureReport();
+    const User = makeUserModel(handler);
+    await seed(User);
+    await User.collection.createIndex({ status: 1 });
+
+    await User.find({ status: "a" }).sort({ age: -1 });
+    const report = await promise;
+
+    expect(report.advice.indexCommand).toBe('db.users.createIndex({"status":1,"age":-1})');
+    expect(report.advice.existingIndex).toMatchObject({ name: "status_1", relation: "prefix" });
+  });
+
+  it("recognises an index with a reversed sort key as covering (verified by the plan)", async () => {
+    const { promise, handler } = captureReport();
+    const User = makeUserModel(handler);
+    await seed(User);
+    await User.collection.createIndex({ status: 1, age: 1 });
+
+    await User.find({ status: "a" }).sort({ age: -1 });
+    const report = await promise;
+
+    // MongoDB scans {status:1, age:1} backwards: no blocking SORT stage
+    expect(report.stage).not.toBe("SORT");
+    expect(report.advice.indexCommand).toBeNull();
+    expect(report.advice.existingIndex).toMatchObject({
+      name: "status_1_age_1",
+      relation: "covers",
+    });
+  });
+
+  it("still reports when reading the indexes fails", async () => {
+    const { promise, handler } = captureReport();
+    const User = makeUserModel(handler);
+    await seed(User);
+    vi.spyOn(User.collection, "indexes").mockRejectedValue(new Error("listIndexes boom"));
+
+    await User.find({ status: "a" });
+    const report = await promise;
+
+    expect(report.advice.existingIndex).toBeNull();
+    expect(report.advice.indexCommand).toContain("createIndex");
+  });
+});

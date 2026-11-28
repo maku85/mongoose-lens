@@ -1,5 +1,6 @@
 import { Types } from "mongoose";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { IndexCache } from "../src/engine/indexes";
 import { CircuitBreaker, ExplainQueue, buildDedupeKey, queryShape } from "../src/engine/sampler";
 import { extractLeadingMatchSort } from "../src/middleware/aggregate.middleware";
 
@@ -95,5 +96,36 @@ describe("ExplainQueue", () => {
 
     expect(done).toBe(5);
     expect(peak).toBe(2);
+  });
+});
+
+describe("IndexCache", () => {
+  afterEach(() => vi.useRealTimers());
+
+  it("reads indexes once per TTL and maps name and key", async () => {
+    vi.useFakeTimers({ now: 0 });
+    let calls = 0;
+    const source = {
+      indexes: async () => {
+        calls++;
+        return [{ v: 2, key: { status: 1 }, name: "status_1" }];
+      },
+    };
+    const cache = new IndexCache(1000);
+
+    expect(await cache.get(source)).toEqual([{ name: "status_1", key: { status: 1 } }]);
+    await cache.get(source);
+    expect(calls).toBe(1);
+
+    vi.setSystemTime(1001);
+    await cache.get(source);
+    expect(calls).toBe(2);
+  });
+
+  it("resolves to undefined when listIndexes fails", async () => {
+    const cache = new IndexCache();
+    expect(
+      await cache.get({ indexes: () => Promise.reject(new Error("ns not found")) }),
+    ).toBeUndefined();
   });
 });

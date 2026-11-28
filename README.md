@@ -83,6 +83,8 @@ The same data is available as a typed [`LensReport`](#lensreport-shape) object i
 
 **Severity** is `critical` when any metric reaches 5× its threshold, `warning` otherwise.
 
+**Existing indexes** are read from the collection (cached 60 s) and compared with the suggestion. If one already serves it — same keys, or longer, directions matching or all reversed; the direction of equality keys does not matter — there is no `createIndex` command and `advice.existingIndex` names it (`relation: "covers"`): the details then say why the index is not enough. If an existing index is a prefix of the suggestion, the command is kept and `relation: "prefix"` names the index it extends. If the indexes cannot be read, advice works as before.
+
 **Index suggestions** follow ESR and skip `_id` (always indexed). Geospatial predicates get the index type they need: `2dsphere` for `$geoWithin` with `$geometry` / `$centerSphere` and for `$geoIntersects`; `2d`, as the first key, for legacy `$box` / `$center` / `$polygon`. Fields queried with `$near` / `$nearSphere` are left out: those queries fail without a geo index, so a slow one already has it. `$or` / `$nor` clauses are left out: MongoDB plans each `$or` clause separately and needs one index per clause, which the advice text points out.
 
 ## Configuration
@@ -160,7 +162,9 @@ interface LensReport {
     summary:        string;
     details:        string;
     suggestedIndex: Record<string, 1 | -1 | "2dsphere" | "2d"> | null;
-    indexCommand:   string | null;
+    existingIndex:  { name: string; key: Record<string, 1 | -1 | "2dsphere" | "2d">;
+                      relation: "covers" | "prefix" } | null;
+    indexCommand:   string | null;  // null when no index can be suggested or one already covers it
   };
   raw?: object;                     // full explain (advice 'raw'/'both', only with redact: false)
 }

@@ -21,6 +21,8 @@ export { mongooseLens } from "./plugin.js";
 export type { LensConfig } from "./types/config.types.js";
 export type {
   AdviceBlock,
+  ExistingIndex,
+  ExistingIndexMatch,
   IndexKeyType,
   LensReport,
   Severity,
