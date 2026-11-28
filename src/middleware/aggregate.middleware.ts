@@ -49,7 +49,7 @@ type AnyAggregate = Aggregate<Array<unknown>>;
 // ---------------------------------------------------------------------------
 
 export function registerAggregateMiddleware(schema: Schema, deps: MiddlewareDeps): void {
-  const { config, dedup, breaker, queue, dispatch } = deps;
+  const { config, dedup, breaker, queue, indexes, dispatch } = deps;
 
   schema.pre("aggregate", function (this: AnyAggregate) {
     timers.set(this, Date.now());
@@ -78,7 +78,10 @@ export function registerAggregateMiddleware(schema: Schema, deps: MiddlewareDeps
     queue.enqueue(async () => {
       try {
         // Run explain on the raw aggregate cursor — bypasses Mongoose middleware.
-        const rawExplain = await model.collection.aggregate(pipeline).explain("executionStats");
+        const [rawExplain, collectionIndexes] = await Promise.all([
+          model.collection.aggregate(pipeline).explain("executionStats"),
+          indexes.get(model.collection),
+        ]);
         const report = analyzeExplain(
           rawExplain,
           {
@@ -88,6 +91,7 @@ export function registerAggregateMiddleware(schema: Schema, deps: MiddlewareDeps
             filter,
             sort,
             executionTimeMs,
+            indexes: collectionIndexes,
           },
           config,
           true,

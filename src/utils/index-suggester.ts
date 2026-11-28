@@ -17,7 +17,7 @@ const RANGE_OPS = new Set([
   "$elemMatch",
 ]);
 
-import type { IndexKeyType } from "../types/report.types.js";
+import type { ExistingIndex, ExistingIndexMatch, IndexKeyType } from "../types/report.types.js";
 
 export type FieldCategory = "equality" | "range" | "2dsphere" | "2d";
 
@@ -176,4 +176,52 @@ export function buildIndexCommand(
   indexSpec: Record<string, IndexKeyType>,
 ): string {
   return `db.${collectionName}.createIndex(${JSON.stringify(indexSpec)})`;
+}
+
+// ---------------------------------------------------------------------------
+// Existing indexes
+// ---------------------------------------------------------------------------
+
+/**
+ * Find an existing index related to the suggested one. A covering index wins
+ * over a prefix; among equals the first listed wins. Directions of equality
+ * fields are irrelevant (an equality match reads the same either way); the
+ * other keys must be all equal or all reversed (MongoDB can scan backwards).
+ */
+export function matchExistingIndex(
+  suggested: Record<string, IndexKeyType>,
+  indexes: Array<ExistingIndex>,
+  equalityFields: ReadonlyArray<string> = [],
+): ExistingIndexMatch | null {
+  const equality = new Set(equalityFields);
+  const want = Object.entries(suggested);
+  let prefix: ExistingIndexMatch | null = null;
+
+  for (const index of indexes) {
+    const have = Object.entries(index.key);
+    const n = Math.min(want.length, have.length);
+    if (n === 0 || !sameKeys(want.slice(0, n), have.slice(0, n), equality)) continue;
+    if (have.length >= want.length) return { ...index, relation: "covers" };
+    prefix ??= { ...index, relation: "prefix" };
+  }
+  return prefix;
+}
+
+/** Same fields in the same order; non-equality directions all equal or all reversed. */
+function sameKeys(
+  a: Array<[string, IndexKeyType]>,
+  b: Array<[string, IndexKeyType]>,
+  equality: Set<string>,
+): boolean {
+  if (a.some(([field], i) => field !== b[i][0])) return false;
+  const isBtree = (d: IndexKeyType) => typeof d === "number";
+  // Geo key types must match exactly; B-tree equality keys match in any direction.
+  if (a.some(([, dir], i) => !isBtree(dir) && dir !== b[i][1])) return false;
+  if (a.some(([, dir], i) => isBtree(dir) !== isBtree(b[i][1]))) return false;
+  const ordered = a
+    .map(([field, dir], i) => [field, dir, b[i][1]] as const)
+    .filter(([field, dir]) => isBtree(dir) && !equality.has(field));
+  const same = ordered.every(([, x, y]) => x === y);
+  const reversed = ordered.every(([, x, y]) => x === -(y as number));
+  return same || reversed;
 }

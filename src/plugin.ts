@@ -1,5 +1,6 @@
 import type { Schema } from "mongoose";
 import { analyzeExplain } from "./engine/analyze.js";
+import { IndexCache } from "./engine/indexes.js";
 import { CircuitBreaker, DeduplicationCache, ExplainQueue } from "./engine/sampler.js";
 import { registerAggregateMiddleware } from "./middleware/aggregate.middleware.js";
 import {
@@ -50,9 +51,16 @@ function resolveConfig(user: LensConfig): ResolvedLensConfig {
  * `executionStats.executionTimeMillis` — so the query is NOT executed twice
  * and the Mongoose middleware hooks are never re-triggered.
  */
-async function runLensOnQuery(query: QueryShape, config: ResolvedLensConfig): Promise<LensReport> {
+async function runLensOnQuery(
+  query: QueryShape,
+  config: ResolvedLensConfig,
+  indexes: IndexCache,
+): Promise<LensReport> {
   const { model } = query;
-  const rawExplain = await explainQuery(query);
+  const [rawExplain, collectionIndexes] = await Promise.all([
+    explainQuery(query),
+    indexes.get(model.collection),
+  ]);
   // gate=false: .lens() always reports; timing comes from MongoDB's explain run.
   return analyzeExplain(
     rawExplain,
@@ -62,6 +70,7 @@ async function runLensOnQuery(query: QueryShape, config: ResolvedLensConfig): Pr
       operation: query.op ?? "find",
       filter: query.getQuery(),
       sort: query.getOptions().sort as Record<string, unknown> | undefined,
+      indexes: collectionIndexes,
     },
     config,
     false,
@@ -88,11 +97,12 @@ export function mongooseLens(userConfig: LensConfig = {}): (schema: Schema) => v
   const dedup = new DeduplicationCache(config.deduplication);
   const breaker = new CircuitBreaker(config.circuitBreaker);
   const queue = new ExplainQueue(config.explainConcurrency);
+  const indexes = new IndexCache();
 
   const dispatchFn = (report: LensReport): Promise<void> => dispatch(report, transports);
 
   return function lensPlugin(schema: Schema): void {
-    const deps = { config, dedup, breaker, queue, dispatch: dispatchFn };
+    const deps = { config, dedup, breaker, queue, indexes, dispatch: dispatchFn };
 
     registerQueryMiddleware(schema, deps);
     registerAggregateMiddleware(schema, deps);
@@ -104,7 +114,7 @@ export function mongooseLens(userConfig: LensConfig = {}): (schema: Schema) => v
     const q = schema.query as Record<string, unknown>;
 
     q.lens = function (this: QueryShape): Promise<LensReport> {
-      return runLensOnQuery(this, config);
+      return runLensOnQuery(this, config, indexes);
     };
 
     q.skipLens = function (this: object): object {

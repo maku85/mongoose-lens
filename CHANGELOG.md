@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- Advice knows the collection's existing indexes (`listIndexes`, cached 60 s per collection). When an index already serves the suggestion, `indexCommand` is `null` and the details explain why it is not enough (not used by MongoDB, or used but not selective); when an index is a prefix of the suggestion, the details name the index it extends. New `advice.existingIndex` (`name`, `key`, `relation: "covers" | "prefix"`) for JSON and custom transports. If the indexes cannot be read, advice is built as before.
+
 ### Fixed
 - Geospatial filters got a useless B-tree suggestion (`{ "loc": 1 }`). `$geoWithin` with `$geometry` / `$centerSphere` and `$geoIntersects` now suggest `2dsphere`; legacy `$box` / `$center` / `$polygon` suggest `2d` as the first key; `$near` / `$nearSphere` fields are left out. `AdviceBlock.suggestedIndex` values are typed `IndexKeyType` (`1 | -1 | "2dsphere" | "2d"`), now exported.
 
