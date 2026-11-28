@@ -16,9 +16,10 @@ pnpm typecheck     # TypeScript type check
 pnpm lint          # Biome lint + format check
 pnpm lint:fix      # auto-fix lint issues
 pnpm build         # compile ESM + CJS output
+pnpm smoke         # after build: pack the package, load it with require() and import
 ```
 
-The test suite spins up an in-memory MongoDB instance automatically — no local MongoDB installation needed.
+The test suite spins up an in-memory MongoDB instance automatically — no local MongoDB installation needed. The first run downloads the MongoDB binary, so it needs network access once.
 
 ## Making changes
 
