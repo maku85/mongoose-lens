@@ -1,6 +1,6 @@
-import os from "node:os";
 import { MongoMemoryServer } from "mongodb-memory-server";
-import mongoose, { Schema, type Model } from "mongoose";
+import mongoose, { Schema } from "mongoose";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { mongooseLens } from "../src/plugin";
 import type { LensReport } from "../src/types/report.types";
 
@@ -33,12 +33,7 @@ let mongoServer: MongoMemoryServer;
 
 beforeAll(async () => {
   mongoServer = await MongoMemoryServer.create();
-  // Driver 7 (Mongoose 9) loads `os` with a native dynamic import(), which
-  // Jest's CommonJS sandbox cannot run: it then sends empty client metadata and
-  // the server rejects the handshake. Hand it `os` directly. Driver 6
-  // (Mongoose 8) rejects the unknown option, so only pass it from 9 on.
-  const options = Number(mongoose.version.split(".")[0]) >= 9 ? { runtimeAdapters: { os } } : {};
-  await mongoose.connect(mongoServer.getUri(), options as mongoose.ConnectOptions);
+  await mongoose.connect(mongoServer.getUri());
 });
 
 afterAll(async () => {
@@ -66,7 +61,7 @@ afterEach(async () => {
 function makeUserModel(
   onReport: (r: LensReport) => void,
   extraConfig: Parameters<typeof mongooseLens>[0] = {},
-): Model<{ name: string; status: string; age: number }> {
+) {
   const schema = new Schema({
     name: String,
     status: String,
@@ -82,7 +77,7 @@ function makeUserModel(
     }),
   );
 
-  return mongoose.model("User", schema) as Model<{ name: string; status: string; age: number }>;
+  return mongoose.model("User", schema);
 }
 
 // ---------------------------------------------------------------------------
@@ -423,18 +418,18 @@ describe("failure isolation", () => {
   function breakExplain(collection: object, method: "find" | "aggregate"): void {
     const target = collection as Record<string, (...a: Array<unknown>) => { explain: unknown }>;
     const original = target[method].bind(collection);
-    jest.spyOn(target, method).mockImplementation((...args) => {
+    vi.spyOn(target, method).mockImplementation((...args) => {
       const cursor = original(...args);
       cursor.explain = () => Promise.reject(new Error("explain boom"));
       return cursor;
     });
   }
 
-  afterEach(() => jest.restoreAllMocks());
+  afterEach(() => vi.restoreAllMocks());
 
   it("a failing explain on a query does not affect the query result", async () => {
     const reports: Array<LensReport> = [];
-    const stderr = jest.spyOn(process.stderr, "write").mockImplementation(() => true);
+    const stderr = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
     const User = makeUserModel((r) => reports.push(r));
     await User.create({ name: "E", status: "active", age: 1 });
     breakExplain(User.collection, "find");
@@ -449,7 +444,7 @@ describe("failure isolation", () => {
 
   it("a failing explain on an aggregate does not affect the aggregate result", async () => {
     const reports: Array<LensReport> = [];
-    const stderr = jest.spyOn(process.stderr, "write").mockImplementation(() => true);
+    const stderr = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
     const User = makeUserModel((r) => reports.push(r));
     await User.create({ name: "E", status: "active", age: 1 });
     breakExplain(User.collection, "aggregate");
@@ -463,7 +458,7 @@ describe("failure isolation", () => {
   });
 
   it("a failing transport does not stop the others", async () => {
-    const stderr = jest.spyOn(process.stderr, "write").mockImplementation(() => true);
+    const stderr = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
     const { promise, handler } = captureReport();
     const User = makeUserModel(() => {}, {
       transport: [

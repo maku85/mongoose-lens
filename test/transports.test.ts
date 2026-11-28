@@ -1,6 +1,7 @@
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ConsoleTransport } from "../src/transports/console.transport";
 import { JsonTransport } from "../src/transports/json.transport";
 import type { LensReport } from "../src/types/report.types";
@@ -50,11 +51,11 @@ describe("JsonTransport", () => {
 });
 
 describe("ConsoleTransport", () => {
-  afterEach(() => jest.restoreAllMocks());
+  afterEach(() => vi.restoreAllMocks());
 
   it("writes a formatted block with the key fields to stderr", async () => {
-    const stderr = jest.spyOn(process.stderr, "write").mockImplementation(() => true);
-    const stdout = jest.spyOn(process.stdout, "write");
+    const stderr = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+    const stdout = vi.spyOn(process.stdout, "write");
 
     await new ConsoleTransport().write(REPORT);
 
@@ -70,7 +71,7 @@ describe("ConsoleTransport", () => {
   });
 
   it("aligns wrapped continuation lines with the first line's value", async () => {
-    const stderr = jest.spyOn(process.stderr, "write").mockImplementation(() => true);
+    const stderr = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
     const longDetails = "word ".repeat(60).trim();
 
     await new ConsoleTransport().write({

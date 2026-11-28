@@ -1,4 +1,5 @@
 import { Types } from "mongoose";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { CircuitBreaker, ExplainQueue, buildDedupeKey, queryShape } from "../src/engine/sampler";
 import { extractLeadingMatchSort } from "../src/middleware/aggregate.middleware";
 
@@ -57,20 +58,20 @@ describe("extractLeadingMatchSort", () => {
 });
 
 describe("CircuitBreaker", () => {
-  afterEach(() => jest.useRealTimers());
+  afterEach(() => vi.useRealTimers());
 
   it("rejects past the limit and reopens once the window slides past", () => {
-    jest.useFakeTimers({ now: 1_000_000 });
+    vi.useFakeTimers({ now: 1_000_000 });
     const breaker = new CircuitBreaker({ maxExplainsPerWindow: 2, windowMs: 1000 });
 
     expect(breaker.tryAcquire()).toBe(true);
     expect(breaker.tryAcquire()).toBe(true);
     expect(breaker.tryAcquire()).toBe(false);
 
-    jest.setSystemTime(1_000_999);
+    vi.setSystemTime(1_000_999);
     expect(breaker.tryAcquire()).toBe(false);
 
-    jest.setSystemTime(1_001_001);
+    vi.setSystemTime(1_001_001);
     expect(breaker.tryAcquire()).toBe(true);
   });
 });

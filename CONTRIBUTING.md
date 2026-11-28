@@ -11,8 +11,8 @@ pnpm install
 ## Workflow
 
 ```sh
-pnpm test          # run the full test suite (requires no external services)
-pnpm typecheck     # TypeScript type check
+pnpm test          # run the full test suite with Vitest (requires no external services)
+pnpm typecheck     # TypeScript type check (src + tests)
 pnpm lint          # Biome lint + format check
 pnpm lint:fix      # auto-fix lint issues
 pnpm build         # compile ESM + CJS output

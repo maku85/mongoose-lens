@@ -1,3 +1,4 @@
+import { describe, expect, it } from "vitest";
 import { buildReport, computeRatio, isInefficient } from "../src/engine/analyzer";
 import { normalizeExplain } from "../src/engine/explain";
 import type { ResolvedLensConfig } from "../src/types/config.types";
