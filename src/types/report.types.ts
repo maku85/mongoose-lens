@@ -2,9 +2,12 @@ import type { QueryStage } from "./explain.types.js";
 
 export type Severity = "warning" | "critical";
 
+/** Index key: 1 / -1 for B-tree keys, "2dsphere" / "2d" for geospatial keys. */
+export type IndexKeyType = 1 | -1 | "2dsphere" | "2d";
+
 export interface AdviceBlock {
   summary: string;
-  suggestedIndex: Record<string, 1 | -1> | null;
+  suggestedIndex: Record<string, IndexKeyType> | null;
   /** Ready-to-run db.collection.createIndex(...) shell command. */
   indexCommand: string | null;
   details: string;

@@ -532,3 +532,78 @@ describe("redact", () => {
     expect(report.raw).toBeDefined();
   });
 });
+
+// ---------------------------------------------------------------------------
+// Geospatial advice — the suggested index must actually be used by MongoDB
+// ---------------------------------------------------------------------------
+
+describe("geospatial index advice (end to end)", () => {
+  function makePlaceModel(onReport: (r: LensReport) => void) {
+    const schema = new Schema({ status: String, geo: Object, legacy: [Number] });
+    schema.plugin(
+      mongooseLens({
+        thresholds: { executionTimeMs: 0, docsExamined: 0, ratio: 0 },
+        transport: [{ type: "custom", handler: onReport }],
+      }),
+    );
+    return mongoose.model("Place", schema);
+  }
+
+  const cases = {
+    "$geoWithin $geometry → 2dsphere": {
+      geo: {
+        $geoWithin: {
+          $geometry: {
+            type: "Polygon",
+            coordinates: [
+              [
+                [0, 0],
+                [5, 0],
+                [5, 5],
+                [0, 5],
+                [0, 0],
+              ],
+            ],
+          },
+        },
+      },
+    },
+    "$geoWithin $box (legacy) → 2d": {
+      legacy: {
+        $geoWithin: {
+          $box: [
+            [0, 0],
+            [5, 5],
+          ],
+        },
+      },
+    },
+  };
+
+  for (const [name, geoFilter] of Object.entries(cases)) {
+    it(`${name}: creating the suggested index removes the COLLSCAN`, async () => {
+      const { promise, handler } = captureReport();
+      const Place = makePlaceModel(handler);
+      await Place.insertMany(
+        Array.from({ length: 50 }, (_, i) => ({
+          status: i % 2 ? "a" : "b",
+          geo: { type: "Point", coordinates: [i / 10, i / 20] },
+          legacy: [i / 10, i / 20],
+        })),
+      );
+      // Geo condition only: an index on any other field would also remove the
+      // COLLSCAN and hide a wrong geo suggestion.
+      const filter = geoFilter;
+
+      await Place.find(filter);
+      const report = await promise;
+      expect(report.stage).toBe("COLLSCAN");
+      const index = report.advice.suggestedIndex;
+      expect(index).not.toBeNull();
+
+      await Place.collection.createIndex(index as Record<string, 1 | -1 | "2d" | "2dsphere">);
+      const after = await Place.find(filter).lens();
+      expect(after.stage).not.toBe("COLLSCAN");
+    });
+  }
+});

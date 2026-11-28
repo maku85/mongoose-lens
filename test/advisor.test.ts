@@ -227,3 +227,90 @@ describe("buildAdvice", () => {
     expect(advice.suggestedIndex).toEqual({ category: 1 });
   });
 });
+
+// ---------------------------------------------------------------------------
+// Geospatial operators — index type depends on the query shape (verified on
+// MongoDB 8.2: 2dsphere serves GeoJSON shapes, only 2d serves legacy shapes,
+// and a 2d key must come first in a compound index)
+// ---------------------------------------------------------------------------
+
+describe("geospatial index advice", () => {
+  const polygon = {
+    type: "Polygon",
+    coordinates: [
+      [
+        [0, 0],
+        [5, 0],
+        [5, 5],
+        [0, 0],
+      ],
+    ],
+  };
+
+  it("suggests 2dsphere for $geoWithin $geometry, after equality and sort", () => {
+    const fields = categorizeFilterFields({
+      status: "a",
+      loc: { $geoWithin: { $geometry: polygon } },
+    });
+    const spec = buildIndexSpec(fields, { createdAt: -1 });
+    expect(spec).toEqual({ status: 1, createdAt: -1, loc: "2dsphere" });
+    expect(Object.keys(spec ?? {})).toEqual(["status", "createdAt", "loc"]);
+  });
+
+  it("suggests 2dsphere for $geoWithin $centerSphere and $geoIntersects", () => {
+    expect(
+      buildIndexSpec(
+        categorizeFilterFields({ loc: { $geoWithin: { $centerSphere: [[0, 0], 0.1] } } }),
+      ),
+    ).toEqual({ loc: "2dsphere" });
+    expect(
+      buildIndexSpec(categorizeFilterFields({ loc: { $geoIntersects: { $geometry: polygon } } })),
+    ).toEqual({ loc: "2dsphere" });
+  });
+
+  it("suggests 2d, as the first key, for legacy $box / $center / $polygon", () => {
+    for (const shape of [
+      {
+        $box: [
+          [0, 0],
+          [5, 5],
+        ],
+      },
+      { $center: [[0, 0], 1] },
+      {
+        $polygon: [
+          [0, 0],
+          [5, 0],
+          [5, 5],
+        ],
+      },
+    ]) {
+      const spec = buildIndexSpec(
+        categorizeFilterFields({ status: "a", legacy: { $geoWithin: shape } }),
+      );
+      expect(Object.keys(spec ?? {})).toEqual(["legacy", "status"]);
+      expect(spec).toEqual({ legacy: "2d", status: 1 });
+    }
+  });
+
+  it("does not suggest an index for $near / $nearSphere fields (they already need one to run)", () => {
+    const near = { $near: { $geometry: { type: "Point", coordinates: [0, 0] } } };
+    expect(buildIndexSpec(categorizeFilterFields({ status: "a", loc: near }))).toEqual({
+      status: 1,
+    });
+    expect(buildIndexSpec(categorizeFilterFields({ loc: { $nearSphere: [0, 0] } }))).toBeNull();
+  });
+
+  it("renders the index type in the createIndex command", () => {
+    const advice = buildAdvice({
+      model: "Place",
+      collectionName: "places",
+      operation: "find",
+      filter: { loc: { $geoWithin: { $geometry: polygon } } },
+      explain: normalizeExplain(collscan as MongoExplainDocument, false),
+      executionTimeMs: 300,
+      config: BASE_CONFIG,
+    });
+    expect(advice.indexCommand).toBe('db.places.createIndex({"loc":"2dsphere"})');
+  });
+});

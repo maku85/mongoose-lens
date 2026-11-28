@@ -1,6 +1,6 @@
 import type { ResolvedLensConfig } from "../types/config.types.js";
 import type { NormalizedExplain, QueryStage } from "../types/explain.types.js";
-import type { AdviceBlock } from "../types/report.types.js";
+import type { AdviceBlock, IndexKeyType } from "../types/report.types.js";
 import {
   buildIndexCommand,
   buildIndexSpec,
@@ -90,7 +90,7 @@ interface DetailsInput {
   executionTimeMs: number;
   filter: Record<string, unknown>;
   sort?: Record<string, unknown>;
-  suggestedIndex: Record<string, 1 | -1> | null;
+  suggestedIndex: Record<string, IndexKeyType> | null;
 }
 
 function buildDetails(d: DetailsInput): string {

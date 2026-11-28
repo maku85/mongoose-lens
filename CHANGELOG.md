@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- Geospatial filters got a useless B-tree suggestion (`{ "loc": 1 }`). `$geoWithin` with `$geometry` / `$centerSphere` and `$geoIntersects` now suggest `2dsphere`; legacy `$box` / `$center` / `$polygon` suggest `2d` as the first key; `$near` / `$nearSphere` fields are left out. `AdviceBlock.suggestedIndex` values are typed `IndexKeyType` (`1 | -1 | "2dsphere" | "2d"`), now exported.
+
 ## [0.3.0] - 2026-11-28
 
 ### Added
