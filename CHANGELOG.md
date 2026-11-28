@@ -7,8 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- Mongoose 9 support: peer dependency is now `^8.0.0 || ^9.0.0`; CI tests Mongoose 9 on Node 22, 24 and 26 and Mongoose 8 on Node 22.
+
+### Changed
+- Requires Node.js ≥ 22 (`engines`). Node 18 and 20 are end-of-life and no longer tested; Mongoose 9 and the MongoDB driver 7 require Node ≥ 20.19.
+
 ### Fixed
 - Console output: wrapped `Summary` / `Details` lines were indented one column past the first line.
+- Aggregates executed by the slot-based engine (MongoDB 7+, pushed-down `$group` / `$lookup`) were reported with stage `UNKNOWN`: the stage now comes from the winning plan when the execution stages use SBE names.
 
 ## [0.2.0] - 2026-11-27
 

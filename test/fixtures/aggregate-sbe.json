@@ -1,0 +1,30 @@
+{
+  "explainVersion": "2",
+  "queryPlanner": {
+    "winningPlan": {
+      "isCached": false,
+      "queryPlan": {
+        "stage": "GROUP",
+        "planNodeId": 3,
+        "inputStage": { "stage": "COLLSCAN", "planNodeId": 1, "direction": "forward" }
+      }
+    }
+  },
+  "executionStats": {
+    "executionSuccess": true,
+    "nReturned": 5,
+    "executionTimeMillis": 2,
+    "totalKeysExamined": 0,
+    "totalDocsExamined": 50000,
+    "executionStages": {
+      "stage": "project",
+      "inputStage": {
+        "stage": "group",
+        "inputStage": {
+          "stage": "project",
+          "inputStage": { "stage": "filter", "inputStage": { "stage": "scan" } }
+        }
+      }
+    }
+  }
+}

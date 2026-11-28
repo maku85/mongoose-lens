@@ -4,6 +4,7 @@ import type { ResolvedLensConfig } from "../src/types/config.types";
 import type { MongoExplainDocument } from "../src/types/explain.types";
 
 import aggregateCursor from "./fixtures/aggregate-cursor.json";
+import aggregateSbe from "./fixtures/aggregate-sbe.json";
 import collscan from "./fixtures/collscan.json";
 import ixscan from "./fixtures/ixscan.json";
 import missingStats from "./fixtures/missing-stats.json";
@@ -68,6 +69,12 @@ describe("normalizeExplain", () => {
       executionTimeMillis: 3,
     });
     expect(result.dominantStage).toBe("COLLSCAN");
+  });
+
+  it("takes the stage from the winning plan when execution used SBE (MongoDB 7+)", () => {
+    const result = normalizeExplain(aggregateSbe as MongoExplainDocument, false);
+    expect(result.dominantStage).toBe("COLLSCAN");
+    expect(result.stats.totalDocsExamined).toBe(50_000);
   });
 
   it("merges a sharded aggregate across shard layouts ($cursor and executionStats)", () => {

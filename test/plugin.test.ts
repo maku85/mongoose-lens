@@ -1,3 +1,4 @@
+import os from "node:os";
 import { MongoMemoryServer } from "mongodb-memory-server";
 import mongoose, { Schema, type Model } from "mongoose";
 import { mongooseLens } from "../src/plugin";
@@ -32,7 +33,12 @@ let mongoServer: MongoMemoryServer;
 
 beforeAll(async () => {
   mongoServer = await MongoMemoryServer.create();
-  await mongoose.connect(mongoServer.getUri());
+  // Driver 7 (Mongoose 9) loads `os` with a native dynamic import(), which
+  // Jest's CommonJS sandbox cannot run: it then sends empty client metadata and
+  // the server rejects the handshake. Hand it `os` directly. Driver 6
+  // (Mongoose 8) rejects the unknown option, so only pass it from 9 on.
+  const options = Number(mongoose.version.split(".")[0]) >= 9 ? { runtimeAdapters: { os } } : {};
+  await mongoose.connect(mongoServer.getUri(), options as mongoose.ConnectOptions);
 });
 
 afterAll(async () => {

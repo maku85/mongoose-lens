@@ -123,13 +123,23 @@ export function normalizeExplain(
 ): NormalizedExplain {
   const raw = extractStats(doc) ?? { nReturned: 0, totalDocsExamined: 0, executionTimeMillis: 0 };
 
+  // SBE (MongoDB 7+ for pushed-down $group/$lookup) reports lowercase engine
+  // stages (scan, filter, group …) in executionStages; the winning plan keeps
+  // the classic names (COLLSCAN, IXSCAN …), so fall back to it.
+  let dominantStage = findDominantStage(raw.executionStages);
+  if (dominantStage === "UNKNOWN") {
+    const plan =
+      doc.queryPlanner?.winningPlan ?? doc.stages?.[0]?.$cursor?.queryPlanner?.winningPlan;
+    dominantStage = findDominantStage(plan?.queryPlan ?? plan);
+  }
+
   return {
     stats: {
       nReturned: raw.nReturned ?? 0,
       totalDocsExamined: raw.totalDocsExamined ?? 0,
       executionTimeMillis: raw.executionTimeMillis ?? 0,
     },
-    dominantStage: findDominantStage(raw.executionStages),
+    dominantStage,
     ...(includeRaw ? { raw: doc as Record<string, unknown> } : {}),
   };
 }
