@@ -4,7 +4,7 @@
 [![npm](https://img.shields.io/npm/v/mongoose-lens)](https://www.npmjs.com/package/mongoose-lens)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-Slow query interceptor and index advisor for Mongoose 8+.
+Slow query interceptor and index advisor for Mongoose 8 and 9.
 
 Automatically runs `explain('executionStats')` on queries that exceed configurable thresholds, detects the dominant execution stage (COLLSCAN, SORT, high-ratio FETCH …), and suggests an optimal index following the **ESR rule** (Equality → Sort → Range).
 
@@ -25,7 +25,7 @@ npm install mongoose-lens
 pnpm add mongoose-lens
 ```
 
-`mongoose` ≥ 8.0.0 is a peer dependency.
+Requires Node.js ≥ 22. `mongoose` 8 or 9 is a peer dependency. Tested against MongoDB 8.2.
 
 ## Quick start
 

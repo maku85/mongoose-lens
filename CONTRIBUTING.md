@@ -70,5 +70,5 @@ On npmjs.com → `mongoose-lens` → Settings → Trusted Publisher: GitHub Acti
 
 On GitHub → Settings → Rules → Rulesets:
 
-- **`main`** (target: default branch, bypass list **empty**): restrict deletions, block force pushes, require a pull request before merging (0 required approvals), require status checks to pass — `Test (Node 18)`, `Test (Node 20)`, `Test (Node 22)` — with "Require branches to be up to date before merging".
+- **`main`** (target: default branch, bypass list **empty**): restrict deletions, block force pushes, require a pull request before merging (0 required approvals), require status checks to pass — `Test (Node 22, Mongoose 9)`, `Test (Node 24, Mongoose 9)`, `Test (Node 26, Mongoose 9)`, `Test (Node 22, Mongoose 8)` — with "Require branches to be up to date before merging".
 - **Release tags** (target: tags matching `v*`, bypass list: repository admins): restrict creations, restrict updates, restrict deletions. Only admins can create or move a release tag.

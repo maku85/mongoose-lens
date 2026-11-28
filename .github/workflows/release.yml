@@ -16,17 +16,17 @@ jobs:
       id-token: write # npm Trusted Publishing (OIDC, stage-only) + provenance
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v6
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
-          node-version: 22
+          node-version: 24
           cache: pnpm
           registry-url: https://registry.npmjs.org
 
-      # npm stage needs npm >= 11.15.0; Node 22 ships npm 10.
+      # npm stage needs npm >= 11.15.0; do not rely on the npm bundled with Node.
       - name: Update npm
         run: npm install -g npm@latest
 

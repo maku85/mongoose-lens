@@ -21,7 +21,7 @@ export interface NormalizedExplain {
 // ---------------------------------------------------------------------------
 
 export interface MongoExecutionStage {
-  stage: string;
+  stage?: string;
   inputStage?: MongoExecutionStage;
   inputStages?: Array<MongoExecutionStage>;
   /** Sharded find: SHARD_MERGE lists each shard's own stage tree here. */
@@ -35,6 +35,11 @@ export interface MongoExecutionStats {
   executionStages?: MongoExecutionStage;
 }
 
+export interface MongoQueryPlanner {
+  /** Classic engine: the plan tree. SBE: wraps it in `queryPlan`. */
+  winningPlan?: MongoExecutionStage & { queryPlan?: MongoExecutionStage };
+}
+
 /** Minimal shape of the document returned by explain('executionStats'). */
 export interface MongoExplainDocument {
   executionStats?: MongoExecutionStats;
@@ -44,7 +49,11 @@ export interface MongoExplainDocument {
    * Aggregate whose pipeline is not fully pushed into the query layer: the
    * collection access is reported by the first stage's $cursor.
    */
-  stages?: Array<{ $cursor?: { executionStats?: MongoExecutionStats } }>;
+  stages?: Array<{
+    $cursor?: { queryPlanner?: MongoQueryPlanner; executionStats?: MongoExecutionStats };
+  }>;
+  /** Chosen plan with classic stage names, even when execution used SBE. */
+  queryPlanner?: MongoQueryPlanner;
   /** Sharded aggregate: one explain document per shard. */
   shards?: Record<string, MongoExplainDocument>;
 }
