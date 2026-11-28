@@ -5,6 +5,9 @@ import { ConsoleTransport } from "../src/transports/console.transport";
 import { JsonTransport } from "../src/transports/json.transport";
 import type { LensReport } from "../src/types/report.types";
 
+// biome-ignore lint/suspicious/noControlCharactersInRegex: matches ANSI colour codes
+const ANSI = /\x1b\[[0-9;]*m/g;
+
 const REPORT: LensReport = {
   timestamp: "2026-11-28T10:00:00.000Z",
   model: "User",
@@ -75,11 +78,7 @@ describe("ConsoleTransport", () => {
       advice: { ...REPORT.advice, details: longDetails },
     });
 
-    // biome-ignore lint/suspicious/noControlCharactersInRegex: stripping ANSI colour codes
-    const lines = stderr.mock.calls
-      .join("")
-      .replace(/\x1b\[[0-9;]*m/g, "")
-      .split("\n");
+    const lines = stderr.mock.calls.join("").replace(ANSI, "").split("\n");
     const first = lines.findIndex((l) => l.includes("Details:"));
     const valueCol = lines[first].indexOf("word");
     expect(lines[first + 1].search(/\S/)).toBe(valueCol);
