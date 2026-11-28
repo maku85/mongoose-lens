@@ -17,7 +17,9 @@ const RANGE_OPS = new Set([
   "$elemMatch",
 ]);
 
-export type FieldCategory = "equality" | "range";
+import type { IndexKeyType } from "../types/report.types.js";
+
+export type FieldCategory = "equality" | "range" | "2dsphere" | "2d";
 
 export interface CategorizedField {
   field: string;
@@ -38,6 +40,7 @@ export function categorizeFilterFields(filter: Record<string, unknown>): Array<C
   const seen = new Set<string>();
   const equality: Array<CategorizedField> = [];
   const range: Array<CategorizedField> = [];
+  const geoFields: Array<CategorizedField> = [];
 
   function walk(obj: Record<string, unknown>): void {
     for (const [key, value] of Object.entries(obj)) {
@@ -56,7 +59,11 @@ export function categorizeFilterFields(filter: Record<string, unknown>): Array<C
       if (seen.has(key)) continue;
       seen.add(key);
 
-      if (isRangeValue(value)) {
+      const geo = geoCategory(value);
+      if (geo === "skip") continue;
+      if (geo) {
+        geoFields.push({ field: key, category: geo });
+      } else if (isRangeValue(value)) {
         range.push({ field: key, category: "range" });
       } else {
         equality.push({ field: key, category: "equality" });
@@ -65,8 +72,26 @@ export function categorizeFilterFields(filter: Record<string, unknown>): Array<C
   }
 
   walk(filter);
-  // Equality fields first, range fields after
-  return [...equality, ...range];
+  // Equality fields first, range fields after; buildIndexSpec places geo keys
+  return [...equality, ...range, ...geoFields];
+}
+
+/**
+ * Index type a geospatial predicate needs (verified on MongoDB 8.2):
+ * GeoJSON shapes ($geometry, $centerSphere) and $geoIntersects use 2dsphere;
+ * legacy shapes ($box, $center, $polygon) are served only by 2d.
+ * $near / $nearSphere fail without a geo index, so a slow one already has
+ * it: "skip" leaves the field out instead of suggesting a useless B-tree key.
+ */
+function geoCategory(value: unknown): "2dsphere" | "2d" | "skip" | null {
+  if (!isPlainObject(value)) return null;
+  if ("$near" in value || "$nearSphere" in value) return "skip";
+  if ("$geoIntersects" in value) return "2dsphere";
+  if (!("$geoWithin" in value)) return null;
+  const shape = value.$geoWithin;
+  const legacy =
+    isPlainObject(shape) && ("$box" in shape || "$center" in shape || "$polygon" in shape);
+  return legacy ? "2d" : "2dsphere";
 }
 
 function isRangeValue(value: unknown): boolean {
@@ -97,8 +122,13 @@ function isPlainObject(v: unknown): v is Record<string, unknown> {
 export function buildIndexSpec(
   filterFields: Array<CategorizedField>,
   sort?: Record<string, unknown>,
-): Record<string, 1 | -1> | null {
-  const spec: Record<string, 1 | -1> = {};
+): Record<string, IndexKeyType> | null {
+  const spec: Record<string, IndexKeyType> = {};
+
+  // 0. A 2d key must be the first key of a compound index (MongoDB rejects it
+  //    anywhere else); only one 2d key per index.
+  const flat = filterFields.find((f) => f.category === "2d");
+  if (flat) spec[flat.field] = "2d";
 
   // 1. Equality fields — always ascending
   for (const f of filterFields) {
@@ -124,6 +154,11 @@ export function buildIndexSpec(
     }
   }
 
+  // 4. 2dsphere keys can go anywhere; like range predicates, after equality and sort.
+  for (const f of filterFields) {
+    if (f.category === "2dsphere" && !(f.field in spec)) spec[f.field] = "2dsphere";
+  }
+
   return Object.keys(spec).length > 0 ? spec : null;
 }
 
@@ -138,7 +173,7 @@ export function buildIndexSpec(
  */
 export function buildIndexCommand(
   collectionName: string,
-  indexSpec: Record<string, 1 | -1>,
+  indexSpec: Record<string, IndexKeyType>,
 ): string {
   return `db.${collectionName}.createIndex(${JSON.stringify(indexSpec)})`;
 }
