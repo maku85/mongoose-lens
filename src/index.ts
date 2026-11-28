@@ -45,9 +45,11 @@ declare module "mongoose" {
     TDocOverrides = Record<string, never>,
   > {
     /**
-     * Run explain('executionStats') on this query and return a LensReport.
-     * The query is NOT executed — `executionTimeMs` comes from MongoDB's own
-     * explain timing.  No sampling / dedup / circuit-breaker gates apply.
+     * Run explain('executionStats') on this query and return a LensReport,
+     * instead of running the query. No documents are returned, but MongoDB
+     * still executes the query plan, so it costs about as much as the query.
+     * `executionTimeMs` comes from MongoDB's explain timing. No sampling,
+     * dedup, threshold or circuit-breaker gates apply.
      *
      * @example
      * const report = await User.find({ status: 'active' }).lens()

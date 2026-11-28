@@ -4,12 +4,17 @@ import type { LensReport } from "./report.types.js";
 // Threshold config
 // ---------------------------------------------------------------------------
 
+/**
+ * A query slower than `executionTimeMs` is explained; it is reported only if
+ * the explain also shows `docsExamined` OR `ratio` at or above its threshold.
+ * Severity is `critical` when any metric reaches 5× its threshold.
+ */
 export interface ThresholdConfig {
-  /** Milliseconds. Default: 200. */
+  /** Wall-clock milliseconds that trigger an explain. Default: 200. */
   executionTimeMs?: number;
-  /** Total docs examined. Default: 1000. */
+  /** Total docs examined that make a slow query reportable. Default: 1000. */
   docsExamined?: number;
-  /** docsExamined / docsReturned ratio. Default: 10. */
+  /** docsExamined / docsReturned that makes a slow query reportable. Default: 10. */
   ratio?: number;
 }
 
@@ -18,7 +23,7 @@ export interface ThresholdConfig {
 // ---------------------------------------------------------------------------
 
 export interface SamplingConfig {
-  /** 0.0–1.0. Default: 1.0. */
+  /** Share of slow queries that get explained, 0.0–1.0. Lower it on busy services. Default: 1.0. */
   rate?: number;
 }
 
@@ -39,8 +44,9 @@ export interface CircuitBreakerConfig {
 
 export interface DeduplicationConfig {
   /**
-   * Skip explain for identical queries (same model + serialized filter)
-   * seen within this window. Default: 60_000.
+   * Skip explain for queries with the same shape — model, field names,
+   * operators and sort; values ignored — seen within this window, per
+   * process. Default: 60_000.
    */
   windowMs?: number;
 }
