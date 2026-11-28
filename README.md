@@ -45,6 +45,32 @@ mongoose.plugin(mongooseLens({
 
 From that point every query or aggregation slower than 200 ms is explained, and reported if the explain shows it did too much work (too many documents examined, or too many examined per document returned).
 
+## Example output
+
+The `console` transport writes to stderr (coloured in a terminal). A `find` on 50,000 users with no index:
+
+```ts
+await User.find({ status: 'active' }).sort({ createdAt: -1 }).limit(20)
+```
+
+```text
+[mongoose-lens] ✖ critical  2026-11-28T15:25:29.725Z
+  User.find  15ms
+
+  Stage:      COLLSCAN
+  Examined:   50,000 docs → returned 20 (ratio 2500.0:1)
+  Summary:    Full collection scan on User.find — no index covers this filter.
+  Index:      db.users.createIndex({"status":1,"createdAt":-1})
+  Details:    Examined 50,000 docs, returned 20 (ratio 2500.0:1), took 15ms. MongoDB
+              scanned every document because no index covers {status}. Performance
+              will degrade linearly with collection growth. Suggested index follows
+              the ESR rule (Equality → Sort → Range): {"status":1,"createdAt":-1}.
+  Filter:     {"status":"active"}
+  Sort:       {"createdAt":-1}
+```
+
+The same data is available as a typed [`LensReport`](#lensreport-shape) object in the `json` and `custom` transports.
+
 ## What gets analyzed
 
 | Intercepted | How it is explained |

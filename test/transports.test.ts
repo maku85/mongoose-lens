@@ -65,4 +65,23 @@ describe("ConsoleTransport", () => {
     expect(out).toContain('{"status":"active"}');
     expect(stdout).not.toHaveBeenCalled();
   });
+
+  it("aligns wrapped continuation lines with the first line's value", async () => {
+    const stderr = jest.spyOn(process.stderr, "write").mockImplementation(() => true);
+    const longDetails = "word ".repeat(60).trim();
+
+    await new ConsoleTransport().write({
+      ...REPORT,
+      advice: { ...REPORT.advice, details: longDetails },
+    });
+
+    // biome-ignore lint/suspicious/noControlCharactersInRegex: stripping ANSI colour codes
+    const lines = stderr.mock.calls
+      .join("")
+      .replace(/\x1b\[[0-9;]*m/g, "")
+      .split("\n");
+    const first = lines.findIndex((l) => l.includes("Details:"));
+    const valueCol = lines[first].indexOf("word");
+    expect(lines[first + 1].search(/\S/)).toBe(valueCol);
+  });
 });
