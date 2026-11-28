@@ -3,3 +3,11 @@ dist/
 coverage/
 *.log
 .env
+
+# Markdown is local by default (notes, ROADMAP.md, CLAUDE.md …).
+# Only the docs below are versioned: add a `!` line to version a new one.
+*.md
+!/README.md
+!/CHANGELOG.md
+!/CONTRIBUTING.md
+!/.github/PULL_REQUEST_TEMPLATE.md
