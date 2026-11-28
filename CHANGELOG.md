@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- Console output: wrapped `Summary` / `Details` lines were indented one column past the first line.
+
 ## [0.2.0] - 2026-11-27
 
 ### Changed

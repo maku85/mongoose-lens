@@ -52,7 +52,8 @@
     "format": "biome format --write src test",
     "smoke": "node scripts/smoke.js",
     "prepublishOnly": "pnpm run build && pnpm test && pnpm run smoke",
-    "release": "node scripts/release.js"
+    "release:prepare": "node scripts/release.js prepare",
+    "release:tag": "node scripts/release.js tag"
   },
   "peerDependencies": {
     "mongoose": "^8.0.0"

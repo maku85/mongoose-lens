@@ -10,7 +10,7 @@ Automatically runs `explain('executionStats')` on queries that exceed configurab
 
 ## Features
 
-- Zero-overhead on fast queries — sampling, circuit breaker, and deduplication keep explain calls rare
+- Near-zero overhead on fast queries (a timestamp per query); sampling, circuit breaker and deduplication keep explain calls rare
 - Non-blocking — explain runs asynchronously via `setImmediate` + bounded concurrency queue
 - Human-readable advice with a ready-to-paste `db.collection.createIndex(…)` command
 - Three built-in transports: `console`, JSON lines file, custom handler
@@ -43,7 +43,45 @@ mongoose.plugin(mongooseLens({
 }))
 ```
 
-From that point every query or aggregation slower than 200 ms (or that examines too many documents) will be automatically analyzed and reported.
+From that point every query or aggregation slower than 200 ms is explained, and reported if the explain shows it did too much work (too many documents examined, or too many examined per document returned).
+
+## Example output
+
+The `console` transport writes to stderr (coloured in a terminal). A `find` on 50,000 users with no index:
+
+```ts
+await User.find({ status: 'active' }).sort({ createdAt: -1 }).limit(20)
+```
+
+```text
+[mongoose-lens] ✖ critical  2026-11-28T15:25:29.725Z
+  User.find  15ms
+
+  Stage:      COLLSCAN
+  Examined:   50,000 docs → returned 20 (ratio 2500.0:1)
+  Summary:    Full collection scan on User.find — no index covers this filter.
+  Index:      db.users.createIndex({"status":1,"createdAt":-1})
+  Details:    Examined 50,000 docs, returned 20 (ratio 2500.0:1), took 15ms. MongoDB
+              scanned every document because no index covers {status}. Performance
+              will degrade linearly with collection growth. Suggested index follows
+              the ESR rule (Equality → Sort → Range): {"status":1,"createdAt":-1}.
+  Filter:     {"status":"active"}
+  Sort:       {"createdAt":-1}
+```
+
+The same data is available as a typed [`LensReport`](#lensreport-shape) object in the `json` and `custom` transports.
+
+## What gets analyzed
+
+| Intercepted | How it is explained |
+|---|---|
+| `find`, `findOne` | the same find, with its `sort`, `skip`, `limit`, projection, `hint` and `collation` |
+| `updateOne`, `updateMany`, `deleteOne`, `deleteMany`, `findOneAndUpdate`, `findOneAndDelete`, `countDocuments` | the equivalent find on the same filter (single-document operations with `limit: 1`). The plan and documents examined match the real operation; the cost of the write itself is not measured. |
+| `aggregate` | the whole pipeline. Filter and sort for the index suggestion come only from the leading `$match` / `$sort` stages — after `$group`, `$lookup`, `$project` … fields no longer map to the collection. |
+
+**Severity** is `critical` when any metric reaches 5× its threshold, `warning` otherwise.
+
+**Index suggestions** follow ESR and skip `_id` (always indexed). `$or` / `$nor` clauses are left out: MongoDB plans each `$or` clause separately and needs one index per clause, which the advice text points out.
 
 ## Configuration
 
@@ -88,6 +126,12 @@ mongooseLens({
 ```
 
 All fields are optional. Missing fields fall back to defaults.
+
+### Running in production
+
+- **Reports contain your filter values** (`filter`, `sort`, and the full explain in `raw`). If filters carry personal data or secrets — emails, tokens — keep reports away from shared logs, or redact them in a `custom` transport.
+- **Each explain runs the query plan again** on MongoDB. Lower `sampling.rate` (e.g. `0.1`) on busy services; the circuit breaker caps the worst case at `maxExplainsPerWindow` explains per window.
+- Deduplication and the circuit breaker are **per process**: with N app instances, expect up to N explains of the same query shape per window.
 
 ## LensReport shape
 
@@ -136,7 +180,7 @@ Use `.skipLens()` to exclude a specific query from automatic lens analysis — u
 await User.findById(systemId).skipLens()
 ```
 
-`.skipLens()` is chainable and returns the query unchanged. It only suppresses the automatic middleware; `.lens()` is unaffected.
+`.skipLens()` is chainable and returns the query unchanged. It only suppresses the automatic middleware; `.lens()` is unaffected. It is a query helper, so it is not available on `Model.aggregate()`.
 
 ## Custom transport
 

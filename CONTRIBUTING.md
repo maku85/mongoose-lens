@@ -36,25 +36,38 @@ Use conventional commits (`fix:`, `feat:`, `chore:`, `docs:`). Keep the subject 
 
 Releases are **staged** on npm by GitHub Actions ([release.yml](.github/workflows/release.yml)) via npm Trusted Publishing, then **approved by a maintainer with 2FA**. No npm token is stored anywhere, every version carries provenance, and a compromised CI or repo cannot put a version live on its own.
 
-1. Make sure `## [Unreleased]` in CHANGELOG.md lists the changes, and that CI on `main` is green.
-2. From an up-to-date, clean `main`:
+`main` only changes through pull requests with green CI, the release commit included.
+
+1. Make sure `## [Unreleased]` in CHANGELOG.md lists the changes.
+2. From an up-to-date, clean `main`, prepare the release PR:
    ```sh
-   pnpm release patch   # 0.1.0 → 0.1.1
-   pnpm release minor   # 0.1.0 → 0.2.0  (breaking changes while < 1.0)
-   pnpm release major   # 0.x → 1.0.0
+   pnpm release:prepare patch   # 0.2.0 → 0.2.1
+   pnpm release:prepare minor   # 0.2.0 → 0.3.0  (breaking changes while < 1.0)
+   pnpm release:prepare major   # 0.x → 1.0.0
    ```
-   The script moves `[Unreleased]` to a dated `[x.y.z]` section, bumps `package.json`, commits, tags `vx.y.z` and pushes both atomically. It does not publish.
-3. The tag triggers the Release workflow: it checks the tag matches `package.json`, runs lint, type-check, build, tests and the package smoke test, runs `npm stage publish`, and creates a **draft** GitHub Release from the CHANGELOG section.
-4. Approve the staged version: on npmjs.com (package page → staged versions), or with npm ≥ 11.15:
+   The script bumps `package.json`, moves `[Unreleased]` to a dated `[x.y.z]` section, commits on `release/vx.y.z`, pushes the branch and prints the link to open the PR. Merge it when CI is green.
+3. Tag the merged release:
+   ```sh
+   git pull --ff-only
+   pnpm release:tag
+   ```
+   It checks `main` is in sync, the tag does not exist and the CHANGELOG has the section, then pushes only the tag `vx.y.z`.
+4. The tag triggers the Release workflow: it checks the tag matches `package.json`, runs lint, type-check, build, tests and the package smoke test, runs `npm stage publish`, and creates a **draft** GitHub Release from the CHANGELOG section.
+5. Approve the staged version: on npmjs.com (package page → staged versions), or with npm ≥ 11.15:
    ```sh
    npm stage list mongoose-lens
    npm stage approve <stage-id>   # prompts for 2FA
    ```
    A wrong staged version can be discarded with `npm stage reject <stage-id>`.
-5. Publish the draft GitHub Release.
+6. Publish the draft GitHub Release.
 
-If the workflow fails before staging, fix the problem on `main`, delete the tag (`git push --delete origin vx.y.z && git tag -d vx.y.z`) and re-tag the fixed commit.
+If the workflow fails before staging: delete the tag (`git push --delete origin vx.y.z && git tag -d vx.y.z`), fix the problem through a normal PR, then run `pnpm release:tag` again on the merged `main`.
 
 ### One-time setup
 
 On npmjs.com → `mongoose-lens` → Settings → Trusted Publisher: GitHub Actions, repository `maku85/mongoose-lens`, workflow `release.yml`, environment empty. Under "Allowed actions" leave **both** "Allow npm publish" and "Allow npm dist-tag" unchecked (stage-only). Then, under Publishing access, select "Require two-factor authentication and disallow tokens".
+
+On GitHub → Settings → Rules → Rulesets:
+
+- **`main`** (target: default branch, bypass list **empty**): restrict deletions, block force pushes, require a pull request before merging (0 required approvals), require status checks to pass — `Test (Node 18)`, `Test (Node 20)`, `Test (Node 22)` — with "Require branches to be up to date before merging".
+- **Release tags** (target: tags matching `v*`, bypass list: repository admins): restrict creations, restrict updates, restrict deletions. Only admins can create or move a release tag.

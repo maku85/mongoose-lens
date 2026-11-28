@@ -5,6 +5,9 @@ import { ConsoleTransport } from "../src/transports/console.transport";
 import { JsonTransport } from "../src/transports/json.transport";
 import type { LensReport } from "../src/types/report.types";
 
+// biome-ignore lint/suspicious/noControlCharactersInRegex: matches ANSI colour codes
+const ANSI = /\x1b\[[0-9;]*m/g;
+
 const REPORT: LensReport = {
   timestamp: "2026-11-28T10:00:00.000Z",
   model: "User",
@@ -64,5 +67,20 @@ describe("ConsoleTransport", () => {
     expect(out).toContain('db.users.createIndex({"status":1,"createdAt":-1})');
     expect(out).toContain('{"status":"active"}');
     expect(stdout).not.toHaveBeenCalled();
+  });
+
+  it("aligns wrapped continuation lines with the first line's value", async () => {
+    const stderr = jest.spyOn(process.stderr, "write").mockImplementation(() => true);
+    const longDetails = "word ".repeat(60).trim();
+
+    await new ConsoleTransport().write({
+      ...REPORT,
+      advice: { ...REPORT.advice, details: longDetails },
+    });
+
+    const lines = stderr.mock.calls.join("").replace(ANSI, "").split("\n");
+    const first = lines.findIndex((l) => l.includes("Details:"));
+    const valueCol = lines[first].indexOf("word");
+    expect(lines[first + 1].search(/\S/)).toBe(valueCol);
   });
 });

@@ -38,7 +38,7 @@ function wrap(text: string, width: number, pad: string): string {
 }
 
 const COL = 13; // label column width ("  Examined: " = 12 chars + space)
-const PAD = " ".repeat(COL + 2); // continuation indent
+const PAD = " ".repeat(COL + 1); // continuation indent: label column + the space before the value
 
 function row(label: string, value: string): string {
   const padded = `  ${label}:`.padEnd(COL);

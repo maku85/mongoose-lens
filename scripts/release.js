@@ -1,19 +1,22 @@
 "use strict";
-// Release helper — run with: pnpm release [patch|minor|major]
-// Steps:
-//   1. Checks: on main, clean tree, in sync with origin, [Unreleased] not empty
-//   2. Bumps package.json and moves [Unreleased] to a dated version section
-//   3. Commits, tags vX.Y.Z and pushes both
-// Publishing is done by .github/workflows/release.yml when the tag arrives.
+// Release helper. Two steps, so main only changes through pull requests:
+//
+//   pnpm release:prepare [patch|minor|major]
+//     From an up-to-date main: bumps package.json, moves [Unreleased] in
+//     CHANGELOG.md to a dated section, commits on branch release/vX.Y.Z and
+//     pushes it. Open a PR from the printed link and merge it once CI is green.
+//
+//   pnpm release:tag
+//     From main after the merge: tags vX.Y.Z (version from package.json) and
+//     pushes only the tag. .github/workflows/release.yml stages it on npm.
 
 const { execSync } = require("node:child_process");
 const { readFileSync, writeFileSync } = require("node:fs");
 const { join } = require("node:path");
 
-const bump = process.argv[2];
-if (!["patch", "minor", "major"].includes(bump)) {
-  fail("Usage: pnpm release [patch|minor|major]");
-}
+const root = join(__dirname, "..");
+const changelogPath = join(root, "CHANGELOG.md");
+const pkgPath = join(root, "package.json");
 
 function fail(msg) {
   console.error(msg);
@@ -29,40 +32,87 @@ function run(cmd) {
   execSync(cmd, { stdio: "inherit" });
 }
 
-// --- checks -----------------------------------------------------------------
-
-if (sh("git rev-parse --abbrev-ref HEAD") !== "main") fail("Release from main only.");
-// Untracked files are ignored: only package.json and CHANGELOG.md are committed.
-if (sh("git status --porcelain --untracked-files=no")) fail("Uncommitted changes. Commit or stash first.");
-run("git fetch origin main --tags");
-if (sh("git rev-parse HEAD") !== sh("git rev-parse origin/main")) {
-  fail("Local main differs from origin/main. Pull or push first.");
+function readPkg() {
+  return JSON.parse(readFileSync(pkgPath, "utf8"));
 }
 
-const changelogPath = join(__dirname, "..", "CHANGELOG.md");
-const changelog = readFileSync(changelogPath, "utf8");
-const unreleased = /^## \[Unreleased\]\n([\s\S]*?)(?=^## \[)/m.exec(changelog);
-if (!unreleased || !unreleased[1].trim()) fail("CHANGELOG.md has no [Unreleased] entries.");
+/** owner/repo from package.json repository.url */
+function repoSlug() {
+  const m = /github\.com[/:]([^/]+\/[^/.]+)/.exec(readPkg().repository.url);
+  if (!m) fail("Cannot read the GitHub repository from package.json.");
+  return m[1];
+}
 
-// --- bump + changelog -------------------------------------------------------
+function assertCleanMainInSync() {
+  if (sh("git rev-parse --abbrev-ref HEAD") !== "main") fail("Run this from main.");
+  // Untracked files are ignored: they are never committed by this script.
+  if (sh("git status --porcelain --untracked-files=no")) {
+    fail("Uncommitted changes. Commit or stash first.");
+  }
+  run("git fetch origin main --tags");
+  if (sh("git rev-parse HEAD") !== sh("git rev-parse origin/main")) {
+    fail("Local main differs from origin/main. Run `git pull --ff-only` first.");
+  }
+}
 
-run(`npm version ${bump} --no-git-tag-version`);
-const { version } = JSON.parse(readFileSync(join(__dirname, "..", "package.json"), "utf8"));
-const tag = `v${version}`;
-if (sh(`git tag -l ${tag}`)) fail(`Tag ${tag} already exists.`);
+function tagExists(tag) {
+  return Boolean(sh(`git tag -l ${tag}`) || sh(`git ls-remote --tags origin refs/tags/${tag}`));
+}
 
-const today = new Date().toISOString().slice(0, 10);
-writeFileSync(
-  changelogPath,
-  changelog.replace("## [Unreleased]\n", `## [Unreleased]\n\n## [${version}] - ${today}\n`),
-);
+function prepare(bump) {
+  if (!["patch", "minor", "major"].includes(bump)) {
+    fail("Usage: pnpm release:prepare [patch|minor|major]");
+  }
+  assertCleanMainInSync();
 
-// --- commit, tag, push ------------------------------------------------------
+  const changelog = readFileSync(changelogPath, "utf8");
+  const unreleased = /^## \[Unreleased\]\n([\s\S]*?)(?=^## \[)/m.exec(changelog);
+  if (!unreleased || !unreleased[1].trim()) fail("CHANGELOG.md has no [Unreleased] entries.");
 
-run("git add package.json CHANGELOG.md");
-run(`git commit -m "chore: release ${tag}"`);
-run(`git tag -a ${tag} -m "${tag}"`);
-run(`git push --atomic origin main ${tag}`);
+  run(`npm version ${bump} --no-git-tag-version`);
+  const { version } = readPkg();
+  const tag = `v${version}`;
+  const branch = `release/${tag}`;
+  if (tagExists(tag)) fail(`Tag ${tag} already exists.`);
+  if (sh(`git ls-remote --heads origin ${branch}`)) fail(`Branch ${branch} already exists on origin.`);
 
-console.log(`\n✓ ${tag} pushed — the Release workflow publishes it to npm.`);
-console.log("  https://github.com/maku85/mongoose-lens/actions/workflows/release.yml");
+  // Local date (sv-SE formats as YYYY-MM-DD): the day you release, not UTC.
+  const today = new Date().toLocaleDateString("sv-SE");
+  writeFileSync(
+    changelogPath,
+    changelog.replace("## [Unreleased]\n", `## [Unreleased]\n\n## [${version}] - ${today}\n`),
+  );
+
+  run(`git switch -c ${branch}`);
+  run("git add package.json CHANGELOG.md");
+  run(`git commit -m "chore: release ${tag}"`);
+  run(`git push -u origin ${branch}`);
+  run("git switch main");
+
+  console.log(`\n✓ ${branch} pushed. Open the PR, merge it when CI is green, then:`);
+  console.log(`  https://github.com/${repoSlug()}/compare/main...${branch}?expand=1`);
+  console.log("  git pull --ff-only && pnpm release:tag");
+}
+
+function tag() {
+  assertCleanMainInSync();
+
+  const { version } = readPkg();
+  const tag = `v${version}`;
+  if (tagExists(tag)) fail(`Tag ${tag} already exists. Did you merge the release PR and pull?`);
+  const changelog = readFileSync(changelogPath, "utf8");
+  if (!changelog.includes(`\n## [${version}] - `)) {
+    fail(`CHANGELOG.md has no [${version}] section. Run pnpm release:prepare first.`);
+  }
+
+  run(`git tag -a ${tag} -m "${tag}"`);
+  run(`git push origin ${tag}`);
+
+  console.log(`\n✓ ${tag} pushed — the Release workflow stages it on npm.`);
+  console.log(`  https://github.com/${repoSlug()}/actions/workflows/release.yml`);
+}
+
+const [command, arg] = process.argv.slice(2);
+if (command === "prepare") prepare(arg);
+else if (command === "tag") tag();
+else fail("Usage: node scripts/release.js prepare [patch|minor|major] | tag");
