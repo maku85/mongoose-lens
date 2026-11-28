@@ -3,6 +3,7 @@ import type { LensReport } from "../types/report.types.js";
 import { buildAdvice } from "./advisor.js";
 import { buildReport, isInefficient } from "./analyzer.js";
 import { normalizeExplain } from "./explain.js";
+import { queryShape } from "./sampler.js";
 
 export interface AnalyzeContext {
   model: string;
@@ -27,7 +28,8 @@ export function analyzeExplain(
 ): LensReport | null {
   const explain = normalizeExplain(
     rawExplain as Parameters<typeof normalizeExplain>[0],
-    config.advice !== "human",
+    // raw repeats filter values in parsedQuery, indexBounds, command …
+    config.advice !== "human" && !config.redact,
   );
   const { stats } = explain;
   if (gate && !isInefficient(stats.totalDocsExamined, stats.nReturned, config.thresholds)) {
@@ -36,5 +38,8 @@ export function analyzeExplain(
 
   const executionTimeMs = ctx.executionTimeMs ?? stats.executionTimeMillis;
   const base = { ...ctx, executionTimeMs, explain, config };
-  return buildReport({ ...base, advice: buildAdvice(base) });
+  // Advice needs the real filter (operators); only the report is masked.
+  const advice = buildAdvice(base);
+  const filter = config.redact ? (queryShape(ctx.filter) as Record<string, unknown>) : ctx.filter;
+  return buildReport({ ...base, filter, advice });
 }

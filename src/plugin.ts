@@ -24,6 +24,7 @@ const DEFAULTS: ResolvedLensConfig = {
   explainConcurrency: 2,
   transport: [{ type: "console" }],
   advice: "human",
+  redact: true,
 };
 
 function resolveConfig(user: LensConfig): ResolvedLensConfig {
@@ -35,6 +36,7 @@ function resolveConfig(user: LensConfig): ResolvedLensConfig {
     explainConcurrency: user.explainConcurrency ?? DEFAULTS.explainConcurrency,
     transport: user.transport ?? DEFAULTS.transport,
     advice: user.advice ?? DEFAULTS.advice,
+    redact: user.redact ?? DEFAULTS.redact,
   };
 }
 

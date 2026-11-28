@@ -90,8 +90,17 @@ export interface LensConfig {
   /** Max parallel explain calls. Default: 2. */
   explainConcurrency?: number;
   transport?: Array<TransportConfig>;
-  /** Controls verbosity of the advice block and raw field. Default: 'human'. */
+  /**
+   * Controls verbosity of the advice block and raw field. Default: 'human'.
+   * 'raw' and 'both' need `redact: false`: raw is omitted while redacting.
+   */
   advice?: AdviceMode;
+  /**
+   * Replace every value in `report.filter` with "?" (fields, operators and
+   * sort are kept) and omit `report.raw`, which repeats the values in many
+   * places. Applies to every transport and to `.lens()`. Default: true.
+   */
+  redact?: boolean;
 }
 
 // ---------------------------------------------------------------------------
@@ -106,4 +115,5 @@ export interface ResolvedLensConfig {
   explainConcurrency: number;
   transport: Array<TransportConfig>;
   advice: AdviceMode;
+  redact: boolean;
 }
